@@ -38,7 +38,7 @@
     "i18next-http-backend": "^3.0.2",
     "ipfs-http-client": "^60.0.1",
     "jspdf": "^4.2.0",
-    "jspdf-autotable": "^5.0.7",
+    "jspdf-autotable": "^5.0.9",
     "lightweight-charts": "^5.1.0",
     "lucide-react": "^0.473.0",
     "qrcode.react": "^4.2.0",
