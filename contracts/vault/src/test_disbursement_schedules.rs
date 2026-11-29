@@ -2,7 +2,11 @@
 #![cfg(test)]
 
 use crate::test_spending_limit_invariants_proptest::setup;
-use soroban_sdk::{testutils::Address as _, token::Client as TokenClient, Address, Vec};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    token::Client as TokenClient,
+    Address, Vec,
+};
 
 fn tranche(id: u32, amount: i128, unlock: u64, dep: Option<u64>) -> crate::types::DisbursementTranche {
     crate::types::DisbursementTranche {

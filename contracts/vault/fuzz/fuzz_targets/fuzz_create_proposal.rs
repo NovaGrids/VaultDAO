@@ -109,6 +109,7 @@ fuzz_target!(|data: CreateProposalFuzzInput| {
             weekly_limit: 2_000_000_000,
             timelock_threshold: 999_999_999,
             timelock_delay: 0,
+            upgrade_timelock_delay: 17_280,
             velocity_limit: VelocityConfig {
                 limit: 1_000_000_000,
                 window: 3600,

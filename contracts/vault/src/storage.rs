@@ -4244,12 +4244,12 @@ pub fn add_recipient_escrow(env: &Env, recipient: &Address, escrow_id: u64) {
 pub fn get_escrows_by_arbitrator(env: &Env, arbitrator: &Address) -> Vec<u64> {
     env.storage()
         .persistent()
-        .get(&DataKey::EscrowsByArbitrator(arbitrator.clone()))
+        .get(&FeatureKey::EscrowsByArbitrator(arbitrator.clone()))
         .unwrap_or_else(|| Vec::new(env))
 }
 
 pub fn add_escrow_for_arbitrator(env: &Env, arbitrator: &Address, escrow_id: u64) {
-    let key = DataKey::EscrowsByArbitrator(arbitrator.clone());
+    let key = FeatureKey::EscrowsByArbitrator(arbitrator.clone());
     let mut escrows = get_escrows_by_arbitrator(env, arbitrator);
     if !escrows.contains(escrow_id) {
         escrows.push_back(escrow_id);
@@ -4261,7 +4261,7 @@ pub fn add_escrow_for_arbitrator(env: &Env, arbitrator: &Address, escrow_id: u64
 }
 
 pub fn remove_escrow_for_arbitrator(env: &Env, arbitrator: &Address, escrow_id: u64) {
-    let key = DataKey::EscrowsByArbitrator(arbitrator.clone());
+    let key = FeatureKey::EscrowsByArbitrator(arbitrator.clone());
     let escrows = get_escrows_by_arbitrator(env, arbitrator);
     let mut remaining = Vec::new(env);
     for id in escrows {
@@ -6020,7 +6020,7 @@ pub fn mark_cold_sig_used(env: &Env, sig_hash: &BytesN<32>) {
 /// stopped by the `ColdSigUsed` set.
 pub fn get_or_create_proposal_nonce(env: &Env, proposal_id: u64) -> u64 {
     let key = DataKey::ColdSigApprovalNonce(proposal_id);
-    if let Some(nonce) = env.storage().persistent().get::<u64>(&key) {
+    if let Some(nonce) = env.storage().persistent().get::<DataKey, u64>(&key) {
         return nonce;
     }
     let mut material = soroban_sdk::Bytes::new(env);

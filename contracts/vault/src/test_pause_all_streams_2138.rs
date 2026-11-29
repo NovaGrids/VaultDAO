@@ -3,7 +3,11 @@
 
 use crate::test_spending_limit_invariants_proptest::setup;
 use crate::types::StreamStatus;
-use soroban_sdk::{testutils::Address as _, token::StellarAssetClient, Address};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    token::StellarAssetClient,
+    Address,
+};
 
 #[test]
 fn test_pause_all_streams_makes_streams_non_claimable() {

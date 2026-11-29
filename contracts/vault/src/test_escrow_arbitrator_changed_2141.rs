@@ -4,7 +4,9 @@
 use crate::test_spending_limit_invariants_proptest::setup;
 use crate::types::Milestone;
 use soroban_sdk::{
-    testutils::Address as _, token::StellarAssetClient, Address, IntoVal, Symbol, Val, Vec,
+    testutils::{Address as _, Events as _},
+    token::StellarAssetClient,
+    Address, IntoVal, Symbol, TryFromVal, Val, Vec,
 };
 
 #[test]
@@ -51,10 +53,9 @@ fn test_replace_escrow_arbitrator_emits_event() {
             let Ok(sym) = Symbol::try_from_val(&env, &first) else {
                 return false;
             };
-            let expected_data: Val =
-                (old_arbitrator.clone(), new_arbitrator.clone()).into_val(&env);
-            sym == expected && data == expected_data
+            let decoded: (Address, Address) = TryFromVal::try_from_val(&env, &data).unwrap();
+            sym == expected && decoded == (old_arbitrator.clone(), new_arbitrator.clone())
         });
     assert!(found, "escrow_arbitrator_changed event not emitted");
-    assert_eq!(client.get_escrow(&escrow_id).arbitrator, new_arbitrator);
+    assert_eq!(client.get_escrow_info(&escrow_id).arbitrator, new_arbitrator);
 }

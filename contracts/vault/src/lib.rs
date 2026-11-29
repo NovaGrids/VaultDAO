@@ -4385,7 +4385,7 @@ impl VaultDAO {
             .tranches
             .iter()
             .position(|t| t.id == tranche_id)
-            .ok_or(VaultError::ScheduleTrancheNotFound)?;
+            .ok_or(VaultError::ScheduleTrancheNotFound)? as u32;
         if schedule.tranches.get(index).unwrap().status
             != crate::types::TrancheStatus::Pending
         {
@@ -4394,7 +4394,7 @@ impl VaultDAO {
 
         let tranche = schedule.tranches.get(index).unwrap();
         let current_ledger = env.ledger().sequence();
-        if tranche.unlock_ledger > current_ledger {
+        if tranche.unlock_ledger > u64::from(current_ledger) {
             Self::fail_disbursement_tranche(
                 &env,
                 &mut schedule,
@@ -17317,7 +17317,7 @@ impl VaultDAO {
         recipient: Address,
         token_addr: Address,
         amount: i128,
-        milestones: Vec<Milestone>,
+        mut milestones: Vec<Milestone>,
         duration_ledgers: u64,
         arbitrator: Address,
     ) -> Result<u64, VaultError> {
@@ -17435,7 +17435,7 @@ impl VaultDAO {
             released_amount: 0,
             milestones,
             status: EscrowStatus::Active,
-            arbitrator,
+            arbitrator: arbitrator.clone(),
             dispute_reason: Symbol::new(&env, ""),
             created_at: current_ledger,
             expires_at: current_ledger + duration_ledgers,
@@ -22597,7 +22597,7 @@ impl VaultDAO {
             proposal_id,
         );
         storage::clear_pending_upgrade(&env);
-        storage::create_audit_entry(&env, AuditAction::CancelProposal, &admin, proposal_id);
+        storage::create_audit_entry(&env, AuditAction::ProposalCancelled, &admin, proposal_id);
 
         events::emit_upgrade_cancelled(&env, proposal_id, &admin, &pending.wasm_hash);
 

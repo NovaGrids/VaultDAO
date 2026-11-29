@@ -13,8 +13,8 @@ use crate::errors::VaultError;
 use crate::types::{InitConfig, PendingUpgrade, ProposalStatus, RetryConfig, VelocityConfig};
 use crate::{VaultDAO, VaultDAOClient};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
-    Address, BytesN, Env, String, Symbol, Vec,
+    testutils::{Address as _, Events as _, Ledger},
+    Address, BytesN, Env, String, Symbol, TryFromVal, Vec,
 };
 
 const MIN_UPGRADE_TIMELOCK: u64 = 17_280;

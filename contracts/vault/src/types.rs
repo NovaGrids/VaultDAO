@@ -1538,6 +1538,8 @@ pub enum AuditAction {
     ExecuteProposal = 3,
     RejectProposal = 4,
     SetRole = 5,
+    /// A pending proposal was cancelled by an admin (used by cancel_proposal).
+    ProposalCancelled = 6,
     RemoveSigner = 7,
     UpdateLimits = 8,
     UpdateThreshold = 9,

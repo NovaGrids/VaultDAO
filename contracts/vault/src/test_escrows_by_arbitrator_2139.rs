@@ -39,7 +39,10 @@ fn test_get_escrows_by_arbitrator_single_and_multiple() {
         &1_000,
         &arb1,
     );
-    assert_eq!(client.get_escrows_by_arbitrator(&arb1), vec![&env, id1]);
+    assert_eq!(
+        client.get_escrows_by_arbitrator(&arb1),
+        Vec::from_array(&env, [id1])
+    );
 
     let id2 = client.create_escrow(
         &admin,
@@ -61,7 +64,10 @@ fn test_get_escrows_by_arbitrator_single_and_multiple() {
     );
     assert_eq!(
         client.get_escrows_by_arbitrator(&arb1),
-        vec![&env, id1, id2]
+        Vec::from_array(&env, [id1, id2])
     );
-    assert_eq!(client.get_escrows_by_arbitrator(&arb2), vec![&env, id3]);
+    assert_eq!(
+        client.get_escrows_by_arbitrator(&arb2),
+        Vec::from_array(&env, [id3])
+    );
 }

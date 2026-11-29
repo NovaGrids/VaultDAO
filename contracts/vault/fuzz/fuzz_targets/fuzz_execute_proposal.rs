@@ -84,6 +84,7 @@ fuzz_target!(|data: ExecuteProposalFuzzInput| {
             // some don't, exercising both branches of execute_proposal.
             timelock_threshold: 50_000,
             timelock_delay: 50,
+            upgrade_timelock_delay: 17_280,
             velocity_limit: VelocityConfig {
                 limit: 1_000_000_000,
                 window: 3600,
