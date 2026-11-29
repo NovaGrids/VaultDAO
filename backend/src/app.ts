@@ -98,7 +98,9 @@ export async function createApp(env: BackendEnv, runtime: BackendRuntime) {
     res.set("X-Frame-Options", "DENY");
     // Content-Security-Policy — applied to every response (including errors)
     // so browser-based clients cannot execute reflected payloads.
-    res.setHeader("Content-Security-Policy", env.contentSecurityPolicy);
+    // Tests and partial env adapters may omit this field; fail closed with the
+    // strictest policy instead of throwing on every request.
+    res.setHeader("Content-Security-Policy", env.contentSecurityPolicy ?? "default-src 'none'");
 
     if (env.nodeEnv === "production") {
       res.set(
