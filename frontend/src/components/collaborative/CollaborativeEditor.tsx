@@ -161,10 +161,11 @@ const CollaborativeEditor: React.FC<CollaborativeEditorProps> = ({
       {/* Form Fields */}
       <div className="space-y-3">
         <div>
-          <label className="block text-sm font-medium text-gray-300 mb-1.5">
+          <label htmlFor="collaborative-recipient" className="block text-sm font-medium text-gray-300 mb-1.5">
             Recipient Address
           </label>
           <input
+            id="collaborative-recipient"
             type="text"
             value={formData.recipient}
             onChange={(e) => handleFieldChange('recipient', e.target.value)}

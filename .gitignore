@@ -57,6 +57,10 @@ frontend/.demo-shots/
 pnpm-lock.yaml
 **/pnpm-lock.yaml
 
+# Local editor / proptest artifacts (not source)
+*.code-workspace
+contracts/vault/proptest-regressions/
+
 # Contribution-wave scratch files
 PR_BODY.md
 PR_DESCRIPTION.md

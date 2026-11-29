@@ -192,7 +192,7 @@ export function useOfflineSync(
 
   // Listen for SW sync results
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
+    if (!navigator.serviceWorker) return;
 
     const handleMessage = (event: MessageEvent) => {
       if (event.data?.type === 'SYNC_RESULTS') {

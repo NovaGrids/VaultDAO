@@ -102,7 +102,7 @@ export async function enqueueOfflineAction(
   await put(db, action);
 
   // Ask the service worker to register a Background Sync tag
-  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  if (navigator.serviceWorker?.controller) {
     navigator.serviceWorker.controller.postMessage({
       type: 'QUEUE_ACTION',
       action: {
@@ -149,7 +149,7 @@ export async function enqueueSignedTransaction(
   const db = await openDB();
   await put(db, action);
 
-  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  if (navigator.serviceWorker?.controller) {
     navigator.serviceWorker.controller.postMessage({
       type: 'QUEUE_SIGNED_TX',
       action: { id: action.id, timestamp: action.timestamp },

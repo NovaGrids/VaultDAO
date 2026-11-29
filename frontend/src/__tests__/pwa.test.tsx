@@ -137,6 +137,13 @@ vi.mock('../utils/offlineQueue', () => ({
     const idx = queueStore.findIndex((a) => a.id === id);
     if (idx !== -1) queueStore.splice(idx, 1);
   }),
+  updateActionStatus: vi.fn(async (id: string, status: string, txHash?: string) => {
+    const action = queueStore.find((a) => a.id === id);
+    if (action) {
+      action.status = status as import('../utils/offlineQueue').OfflineAction['status'];
+      if (txHash) action.txHash = txHash;
+    }
+  }),
   updateActionAttempt: vi.fn(async (id: string, lastError?: string) => {
     const action = queueStore.find((a) => a.id === id);
     if (action) {
