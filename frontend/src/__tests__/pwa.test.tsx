@@ -370,7 +370,7 @@ describe('useOfflineSync — replay on reconnect', () => {
 
     await waitFor(() => {
       expect(mockShowToast).toHaveBeenCalledWith(
-        expect.stringContaining('Replayed'),
+        expect.stringContaining('Submitted'),
         'success',
       );
     });
@@ -403,7 +403,7 @@ describe('useOfflineSync — replay on reconnect', () => {
 
     await waitFor(() => {
       expect(mockShowToast).toHaveBeenCalledWith(
-        expect.stringContaining('Failed to replay'),
+        expect.stringContaining('Failed: Execute proposal #99'),
         'error',
       );
     });
