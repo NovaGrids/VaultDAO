@@ -50,8 +50,19 @@ FROM nginx:1.27-alpine AS runner
 # Remove the default Nginx config that ships with the image.
 RUN rm /etc/nginx/conf.d/default.conf
 
-# Copy our custom server block (SPA fallback + security headers + gzip).
-COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+# Our server block (SPA fallback + security headers + gzip) is installed as a
+# template: the image entrypoint runs envsubst on it at start-up, writing
+# /etc/nginx/conf.d/default.conf. Only BACKEND_URL is substituted, so nginx
+# runtime variables such as $uri are left untouched. BACKEND_URL (extra CSP
+# connect-src origin) defaults to empty.
+COPY nginx/default.conf /etc/nginx/templates/default.conf.template
+ENV BACKEND_URL="" \
+    NGINX_ENVSUBST_FILTER="^BACKEND_URL$"
+
+# Let the unprivileged nginx user write the rendered config, cache and pid.
+RUN chown -R nginx:nginx /etc/nginx/conf.d /var/cache/nginx \
+ && touch /var/run/nginx.pid \
+ && chown nginx:nginx /var/run/nginx.pid
 
 # Copy compiled SPA assets from the builder stage.
 COPY --from=builder /app/dist /usr/share/nginx/html
