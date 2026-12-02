@@ -101,12 +101,12 @@ jobs:
             exit 1
           fi
 
-      - name: Header regression — X-Frame-Options: DENY
+      - name: "Header regression — X-Frame-Options: DENY"
         run: |
           curl -sI http://localhost:8080/ | grep -i "x-frame-options" | grep -i "DENY" \
             || (echo "ERROR: X-Frame-Options: DENY missing" && exit 1)
 
-      - name: Header regression — X-Content-Type-Options: nosniff
+      - name: "Header regression — X-Content-Type-Options: nosniff"
         run: |
           curl -sI http://localhost:8080/ | grep -i "x-content-type-options" | grep -i "nosniff" \
             || (echo "ERROR: X-Content-Type-Options: nosniff missing" && exit 1)
