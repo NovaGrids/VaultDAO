@@ -2,6 +2,7 @@
  * Search utilities: fuzzy search (Fuse.js), highlight, export, localStorage for history/saved searches.
  */
 import Fuse from "fuse.js";
+import { toCsvFromArrays } from "./csv";
 
 const SEARCH_HISTORY_KEY = "vaultdao_search_history";
 const SAVED_SEARCHES_KEY = "vaultdao_saved_searches";
@@ -121,30 +122,52 @@ export function highlightMatch(
   query: string,
   highlightClass = "font-bold text-white",
 ): string {
-  if (!query?.trim() || !text) return escapeHtml(String(text));
-  const escaped = escapeHtml(String(text));
-  const terms = query.trim().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return escaped;
+  const source = String(text ?? "");
+  const terms = (query || "").trim().split(/\s+/).filter(Boolean);
+  if (!terms.length || !source) return escapeHtml(source);
 
-  let out = escaped;
-  for (const term of terms) {
-    const re = new RegExp(`(${escapeRegex(term)})`, "gi");
-    out = out.replace(re, `<mark class="${highlightClass}">$1</mark>`);
+  // Escape each part of the original text exactly once. Matching happens on the
+  // original string, never on the already-escaped markup, so query terms cannot
+  // match inside generated tags or split an HTML entity such as `&amp;`.
+  const pattern = Array.from(new Set(terms))
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegex)
+    .join("|");
+  const re = new RegExp(pattern, "gi");
+  const safeClass = escapeHtml(highlightClass);
+
+  let out = "";
+  let last = 0;
+  for (const match of source.matchAll(re)) {
+    const index = match.index ?? 0;
+    if (index > last) out += escapeHtml(source.slice(last, index));
+    out += `<mark class="${safeClass}">${escapeHtml(match[0])}</mark>`;
+    last = index + match[0].length;
   }
-  return out;
+  if (last === 0) return escapeHtml(source);
+  return out + escapeHtml(source.slice(last));
 }
 
 function escapeHtml(s: string): string {
-  const el = document.createElement("div");
-  el.textContent = s;
-  return el.innerHTML;
+  return s.replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
 }
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
-import { toCsvFromArrays } from "./csv";
 
 /** Export search results to CSV (array of objects) */
 export function exportSearchResultsToCsv<T extends Record<string, unknown>>(
