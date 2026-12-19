@@ -1,0 +1,28 @@
+name: SDK and E2E Typecheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  e2e-typecheck:
+    name: E2E typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # e2e/ has no committed lockfile, so `npm ci` is not possible.
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
