@@ -7,7 +7,7 @@ on:
 
 jobs:
   frontend-checks:
-    name: Frontend Lint
+    name: Frontend Lint and Tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -27,6 +27,17 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Test with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
 
   backend-checks:
     name: Backend Lint and Tests
