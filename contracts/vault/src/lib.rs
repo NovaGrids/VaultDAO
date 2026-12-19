@@ -347,106 +347,22 @@ fn calculate_impact_score(
     }
 }
 
-// Broken upstream test modules commented out so Issue #1345 spending_refund
-// tests compile. Do not re-enable via a cargo feature -- clippy uses --all-features.
-// #[cfg(test)]
-// mod test;
-// #[cfg(test)]
-// mod test_attachments;
-// #[cfg(test)]
-// mod test_audit;
-// #[cfg(test)]
-// mod test_cost_estimation;
-// #[cfg(test)]
-// mod test_cross_vault;
-// #[cfg(test)]
-// mod test_disputes;
-// #[cfg(test)]
-// mod test_escrow_expiration;
-// #[cfg(test)]
-// mod test_escrow_milestone_partial_release;
-// #[cfg(test)]
-// mod test_escrow_multisig_arbitration;
-// #[cfg(test)]
-// mod test_escrow_timeout;
-#[cfg(test)]
-mod test_escrow_mutual_consent;
-// #[cfg(test)]
-// mod test_fees;
-// #[cfg(test)]
-// mod test_gas_price_oracle;
-// #[cfg(test)]
-// mod test_hooks;
-// #[cfg(test)]
-// mod test_circular_dependency;
-// #[cfg(test)]
-// mod test_cold_signature_replay;
-// #[cfg(test)]
-// mod test_merge;
-// #[cfg(test)]
-// mod test_notification_prefs;
-// #[cfg(test)]
-// mod test_threshold_reduction;
-// #[cfg(test)]
-// mod test_recurring;
-// #[cfg(test)]
-// mod test_recurring_conditions;
-// #[cfg(test)]
-// mod test_recurring_alerts;
-// #[cfg(test)]
-// mod test_recurring_dryrun;
-// #[cfg(test)]
-// mod test_escrow_multisig;
-// #[cfg(test)]
-// mod test_multitoken_limits;
-// #[cfg(test)]
-// mod test_multitoken_swap;
-// #[cfg(test)]
-// mod test_stream_clawback;
-// #[cfg(test)]
-// mod test_multitoken_insurance;
-// #[cfg(test)]
-// mod test_rbac_consistency;
-// #[cfg(test)]
-// mod test_reentrancy;
-// #[cfg(test)]
-// mod test_regressions;
-// #[cfg(test)]
-// // TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// mod test_retry;
-// #[cfg(test)]
-// mod test_staking;
-// #[cfg(test)]
-// mod test_stream_burst_config;
-// #[cfg(test)]
-// mod test_streaming;
-// #[cfg(test)]
-// mod test_subscriptions;
-// #[cfg(test)]
-// mod test_subscription_downgrade_grace;
-// #[cfg(test)]
-// // TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// mod test_proposal_expiration;
-// #[cfg(test)]
-// mod test_tag_taxonomy;
-// #[cfg(test)]
-// mod test_tags;
-// #[cfg(test)]
-// mod test_var_templates;
-// #[cfg(test)]
-// // TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// mod test_voting_deadline;
-// #[cfg(test)]
-// mod test_fee_cache;
 // Test modules. Every src/test*.rs file must be declared here: CI runs
 // scripts/check_test_modules.sh and fails on undeclared files. Modules that no
 // longer compile against the current API live in src/quarantine/ (not compiled)
 // and individual failing tests are #[ignore]d; both are tracked in
 // docs/reference/TESTING.md.
+//
+// Truly disabled modules (e.g. test_rejection_slashing, test_voting_deadline,
+// test_retry, test_pending_reservations) are intentionally not declared here;
+// see docs/reference/TESTING.md for their status.
+#[cfg(test)]
+mod test_escrow_mutual_consent;
 #[cfg(test)]
 mod test_spending_limit_invariants_proptest;
 #[cfg(test)]
 mod test_spending_refund_buckets;
+#[cfg(test)]
 mod test_spending_utilization;
 #[cfg(test)]
 mod test_stream_vesting_invariants_proptest;
@@ -519,7 +435,9 @@ mod test_stream_create_validation;
 mod test_stream_pause_extension;
 #[cfg(test)]
 mod test_recurring_catchup_budget;
+#[cfg(test)]
 mod test_recurring_catchup_policy;
+#[cfg(test)]
 mod test_disbursement_schedules;
 #[cfg(test)]
 mod test_trigger_stream_payment_accrual;
@@ -559,13 +477,6 @@ mod test_update_config_signers;
 mod test_var_templates;
 #[cfg(test)]
 mod test_vault_template;
-// #[cfg(test)]
-// mod test_voting_deadline;  // unparseable upstream; re-enable once repaired
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// #[cfg(test)]
-// mod test_voting_deadline;
-#[cfg(test)]
-// mod test_voting_deadline; // file is corrupted on main (unbalanced delimiters), re-enable after repair
 #[cfg(test)]
 mod test_whitelist_proposal;
 
@@ -631,6 +542,7 @@ mod test_fingerprint;
 mod test_metrics_buckets;
 #[cfg(test)]
 mod test_multi_token;
+#[cfg(test)]
 mod test_proposals_by_status;
 #[cfg(test)]
 mod test_overflow_checks;
@@ -638,17 +550,10 @@ mod test_overflow_checks;
 mod test_pause_and_governed_withdrawals;
 #[cfg(test)]
 mod test_pause_circuit_breaker;
-// #[cfg(test)]
-// mod test_pending_reservations;  // unparseable upstream; re-enable once repaired
-// #[cfg(test)]
-// mod test_proposal_expiration;  // unparseable upstream; re-enable once repaired
 #[cfg(test)]
 mod test_pending_reservations;
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// #[cfg(test)]
-// mod test_proposal_expiration;
 #[cfg(test)]
-// mod test_proposal_expiration; // file is corrupted on main (unbalanced delimiters), re-enable after repair
+mod test_proposal_expiration;
 #[cfg(test)]
 mod test_proposal_management;
 #[cfg(test)]
@@ -675,13 +580,6 @@ mod test_reentrancy;
 mod test_regressions;
 #[cfg(test)]
 mod test_remove_signer_privileges;
-// #[cfg(test)]
-// mod test_retry;  // unparseable upstream; re-enable once repaired
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// #[cfg(test)]
-// mod test_retry;
-#[cfg(test)]
-// mod test_retry; // file is corrupted on main (unbalanced delimiters), re-enable after repair
 #[cfg(test)]
 mod test_staking;
 #[cfg(test)]

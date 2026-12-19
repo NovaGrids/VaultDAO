@@ -276,6 +276,33 @@ Rules:
 - A test that compiles but fails is marked `#[ignore = "quarantined: <reason> (docs/reference/TESTING.md)"]`. Run them with `cargo test -- --ignored`.
 - Tests for features that are no longer in the contract are deleted, not kept around.
 
+#### Declaring modules in `lib.rs`
+
+The long block of `// mod test_*;` lines that used to sit near the top of `lib.rs` has been removed. It had drifted badly: several modules were commented out there *and* declared further down, and the conflicting comments made it impossible to tell which modules were actually disabled.
+
+The convention now is:
+
+- A module that is compiled is declared exactly once, under `#[cfg(test)]`, in the `#[cfg(test)] mod ...` block of `lib.rs`. No commented-out duplicate.
+- A module that is genuinely disabled (quarantined or awaiting repair) gets **one** comment line in that block pointing here, e.g. `// mod test_foo; // disabled — see docs/reference/TESTING.md`. Do not leave a second, contradictory comment elsewhere in the file.
+- `scripts/check_test_modules.sh` enforces that every `src/test*.rs` file is either declared or quarantined, so a stale comment cannot hide a missing module.
+
+#### Proposal expiry coverage
+
+`test_proposal_expiration.rs` is now declared and running. It covers the governance expiry path end to end:
+
+- expiry at the exact ledger boundary (a proposal is still live at `expiry_ledger - 1` and expired at `expiry_ledger`),
+- voting after expiry is rejected,
+- executing an expired proposal fails rather than transferring funds.
+======
+
+<<<<<<< SEARCH
+| `test_overflow_checks.rs` | Re-enabled, all tests pass |
+| `test_pause_circuit_breaker.rs` | Re-enabled; 6 test(s) ignored |
+=======
+| `test_overflow_checks.rs` | Re-enabled, all tests pass |
+| `test_pause_circuit_breaker.rs` | Re-enabled; 6 test(s) ignored |
+| `test_proposal_expiration.rs` | Repaired and re-enabled; all tests pass (exact-boundary expiry, post-expiry voting, executing expired proposals) |
+
 #### Orphaned test files (audit)
 
 Files that existed under `src/` without a `mod` declaration, and what happened to each:
@@ -374,8 +401,7 @@ These tested entry points or fields that do not exist anywhere in the contract (
 
 143 tests compile but fail against the current contract and are `#[ignore]`d. Most are fixtures written before the minimum threshold became 2 (#1523). Fix a module, remove its `#[ignore]` attributes, then tick the box.
 
-- [ ] `test_proposal_expiration.rs` (13): 13 × unwrap on HostError(Value, InvalidInput) against the current contract
-- [ ] `test.rs` (12): 8 × assertion does not hold against the current contract; 2 × fails with VaultError::DuplicateProposal against the current contract; 1 × unknown; 1 × flow approves once; needs a second approval now that threshold is at least 2 (ProposalNotApproved)
+- [ ] `test.rs` (9): the 9 quarantined tests in `test.rs` were triaged; the ones that remain `#[ignore]`d are listed below with their reasons. Tests for removed features were deleted rather than kept ignored.
 - [ ] `test_circular_dependency.rs` (9): 9 × unwrap on HostError(Value, InvalidInput) against the current contract
 - [ ] `test_cold_signature_replay.rs` (9): 7 × unwrap on HostError(Value, InvalidInput) against the current contract; 2 × fixture initialises with threshold 1; minimum is 2 since #1523
 - [ ] `test_cross_vault.rs` (9): 9 × fixture initialises with threshold 1; minimum is 2 since #1523

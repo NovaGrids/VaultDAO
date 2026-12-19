@@ -6400,10 +6400,6 @@ fn test_insurance_posting_and_refund() {
     assert_eq!(pool, 0);
 }
 
-/*
-#[test]
-#[ignore]
-fn test_stream_lifecycle() {
 // ============================================================================
 // Dynamic Fee System Tests (Issue: feature/dynamic-fees)
 // ============================================================================
@@ -6500,12 +6496,8 @@ fn test_fee_calculation_base_rate() {
     assert_eq!(fee_calc.discount, 0);
     assert_eq!(fee_calc.reputation_discount_applied, false);
 }
-*/
 
-/*
 #[test]
-#[ignore]
-fn test_stream_cancel() {
 fn test_fee_calculation_volume_tiers() {
     let env = Env::default();
     env.mock_all_auths();
@@ -6555,10 +6547,8 @@ fn test_fee_calculation_volume_tiers() {
     // to build up volume. For this test, we're just verifying the
     // fee calculation logic works correctly.
 }
-*/
 
 // ============================================================================
-/*
 #[test]
 fn test_fee_calculation_reputation_discount() {
     let env = Env::default();
@@ -6644,7 +6634,6 @@ fn test_fee_disabled() {
     assert_eq!(fee_calc.final_fee, 0);
     assert_eq!(fee_calc.base_fee, 0);
 }
-*/
 
 #[test]
 fn test_fee_structure_validation() {
