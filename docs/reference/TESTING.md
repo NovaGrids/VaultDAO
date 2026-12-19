@@ -297,7 +297,7 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_escrow_voting.rs` | Fixed on main, re-enabled; all tests pass |
 | `test_escrows_by_recipient.rs` | Fixed on main, re-enabled; all tests pass |
 | `test_fan_out_streams.rs` | Fixed on main, re-enabled; all tests pass |
-| `test_fee_cache.rs` | Quarantined in `src/quarantine/` |
+| `test_fee_cache.rs` | Re-enabled, all tests pass |
 | `test_fingerprint.rs` | Re-enabled; 5 test(s) ignored |
 | `test_gas_price_oracle.rs` | Quarantined in `src/quarantine/` |
 | `test_insurance_self_claim.rs` | Quarantined in `src/quarantine/` |
@@ -332,9 +332,9 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 
 Do not compile against the current contract API. Fix, move back to `src/`, declare in `lib.rs`, then tick the box.
 
-- [ ] `test_escrow_dispute_filing_deadline.rs`: 52 compile errors; escrow/dispute types changed; getters renamed
-- [ ] `test_escrow_milestone_verification_event.rs`: 29 compile errors; Result-style assertions on value returns; milestone API changed
-- [ ] `test_fee_cache.rs`: 16 compile errors; fee types changed; fee cache client methods renamed
+- [x] `test_escrow_dispute_filing_deadline.rs`: Re-enabled, all tests pass
+- [x] `test_escrow_milestone_verification_event.rs`: Re-enabled, all tests pass
+- [x] `test_fee_cache.rs`: Re-enabled, all tests pass
 - [ ] `test_gas_price_oracle.rs`: 16 compile errors; gas price oracle client methods renamed or removed
 - [ ] `test_insurance_governance.rs`: 10 compile errors; insurance client methods renamed or removed
 - [ ] `test_insurance_premium.rs`: 10 compile errors; InsuranceConfig fields renamed; insurance client methods changed
