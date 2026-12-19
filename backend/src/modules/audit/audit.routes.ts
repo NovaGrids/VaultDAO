@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Request, Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { z } from "zod";
 import { validate } from "../../shared/validate.middleware.js";
 import { AuditService, generateMerkleProof, generateMerkleRoot, archiveEntries } from "./audit.service.js";
@@ -28,19 +28,18 @@ const archiveQuerySchema = z.object({
 
 export function createAuditRouter(
   rpcUrl: string,
-  adminAuthMiddleware?: (req: any, res: any, next: any) => void,
+  adminAuthMiddleware: RequestHandler,
 ): Router {
+  if (!adminAuthMiddleware) {
+    throw new Error("createAuditRouter requires adminAuthMiddleware");
+  }
   const router = Router();
   const service = new AuditService(rpcUrl);
 
   router.get("/", getAuditController(service));
   router.get("/export", exportAuditCsvController(service));
 
-  if (adminAuthMiddleware) {
-    router.get("/verify", adminAuthMiddleware, verifyAuditController(service));
-  } else {
-    router.get("/verify", verifyAuditController(service));
-  }
+  router.get("/verify", adminAuthMiddleware, verifyAuditController(service));
 
   router.get("/merkle-root", validate(contractIdQuerySchema, "query"), async (req: Request, res: Response) => {
     const contractId = req.query["contractId"] as string;
@@ -88,11 +87,7 @@ export function createAuditRouter(
     }
   };
 
-  if (adminAuthMiddleware) {
-    router.post("/archive", adminAuthMiddleware, validate(archiveQuerySchema, "query"), archiveHandler);
-  } else {
-    router.post("/archive", validate(archiveQuerySchema, "query"), archiveHandler);
-  }
+  router.post("/archive", adminAuthMiddleware, validate(archiveQuerySchema, "query"), archiveHandler);
 
   return router;
 }

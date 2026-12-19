@@ -34,4 +34,11 @@ export interface RealtimeServerOptions extends RealtimeConnectionLifecycleHooks 
    * Default: 100.
    */
   maxSubscriptionsPerClient?: number;
+  /** API key clients must present, as resolved by `loadEnv()`. */
+  apiKey?: string;
+  /**
+   * Runtime environment. In "production" connections are rejected when no
+   * `apiKey` is configured. Default: `process.env.NODE_ENV`.
+   */
+  nodeEnv?: string;
 }
