@@ -458,6 +458,8 @@ mod test_amendment_diff;
 #[cfg(test)]
 mod test_amendment_limits;
 #[cfg(test)]
+mod test_proposal_amendment;
+#[cfg(test)]
 mod test_attachments;
 #[cfg(test)]
 mod test_audit;

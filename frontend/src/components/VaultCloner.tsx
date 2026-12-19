@@ -31,6 +31,11 @@ interface VaultClonerProps {
     onClose: () => void;
 }
 
+const isValidStellarAddress = (address: string): boolean => {
+    const trimmed = address.trim();
+    return /^G[A-Z2-7]{55}$/.test(trimmed);
+};
+
 export default function VaultCloner({ currentConfig, onClone, onClose }: VaultClonerProps) {
     const [signers, setSigners] = useState<string[]>(currentConfig.signers);
     const [config, setConfig] = useState(currentConfig);
@@ -102,11 +107,24 @@ export default function VaultCloner({ currentConfig, onClone, onClose }: VaultCl
                 const validSigners = signers.filter((s: string) => s.trim().length > 0);
                 if (validSigners.length === 0) throw new Error('At least one signer is required');
                 if (config.threshold > validSigners.length) throw new Error('Threshold cannot exceed number of signers');
+
+                const normalizedSigners = validSigners.map((s: string) => s.trim());
+                const uniqueSigners = new Set(normalizedSigners);
+                if (uniqueSigners.size !== normalizedSigners.length) {
+                    throw new Error('Duplicate signers are not allowed');
+                }
+
+                const invalidSigners = normalizedSigners.filter((s: string) => !isValidStellarAddress(s));
+                if (invalidSigners.length > 0) {
+                    throw new Error(`Invalid signer address: ${invalidSigners[0]}`);
+                }
             });
 
             // 3. Deploying
             const address = await runStep(2, async () => {
-                const validSigners = signers.filter((s: string) => s.trim().length > 0);
+                const validSigners = signers
+                    .map((s: string) => s.trim())
+                    .filter((s: string) => s.length > 0);
                 return await onClone(config, validSigners);
             });
 
