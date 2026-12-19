@@ -498,7 +498,15 @@ mod test_fees;
 #[cfg(test)]
 mod test_hooks;
 #[cfg(test)]
+mod test_gas_price_oracle;
+#[cfg(test)]
 mod test_insurance_claim_quorum;
+#[cfg(test)]
+mod test_insurance_governance;
+#[cfg(test)]
+mod test_insurance_premium;
+#[cfg(test)]
+mod test_insurance_self_claim;
 #[cfg(test)]
 mod test_merge;
 #[cfg(test)]

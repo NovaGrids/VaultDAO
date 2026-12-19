@@ -299,8 +299,10 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_fan_out_streams.rs` | Fixed on main, re-enabled; all tests pass |
 | `test_fee_cache.rs` | Quarantined in `src/quarantine/` |
 | `test_fingerprint.rs` | Re-enabled; 5 test(s) ignored |
-| `test_gas_price_oracle.rs` | Quarantined in `src/quarantine/` |
-| `test_insurance_self_claim.rs` | Quarantined in `src/quarantine/` |
+| `test_gas_price_oracle.rs` | Re-enabled, all tests pass |
+| `test_insurance_governance.rs` | Re-enabled, all tests pass |
+| `test_insurance_premium.rs` | Re-enabled, all tests pass |
+| `test_insurance_self_claim.rs` | Re-enabled, all tests pass |
 | `test_metrics_buckets.rs` | Re-enabled; 4 test(s) ignored |
 | `test_multitoken_insurance.rs` | Deleted (obsolete, see below) |
 | `test_multitoken_limits.rs` | Deleted (obsolete, see below) |
@@ -335,10 +337,10 @@ Do not compile against the current contract API. Fix, move back to `src/`, decla
 - [ ] `test_escrow_dispute_filing_deadline.rs`: 52 compile errors; escrow/dispute types changed; getters renamed
 - [ ] `test_escrow_milestone_verification_event.rs`: 29 compile errors; Result-style assertions on value returns; milestone API changed
 - [ ] `test_fee_cache.rs`: 16 compile errors; fee types changed; fee cache client methods renamed
-- [ ] `test_gas_price_oracle.rs`: 16 compile errors; gas price oracle client methods renamed or removed
-- [ ] `test_insurance_governance.rs`: 10 compile errors; insurance client methods renamed or removed
-- [ ] `test_insurance_premium.rs`: 10 compile errors; InsuranceConfig fields renamed; insurance client methods changed
-- [ ] `test_insurance_self_claim.rs`: 9 compile errors; InsuranceClaim fields renamed; file_insurance_claim is now submit_insurance_claim
+- [x] `test_gas_price_oracle.rs`: ported to the current oracle config API (`set_gas_price_oracle`, `clear_gas_price_oracle`, `get_gas_price_oracle`); covers admin-only setting, rejection of `max_staleness = 0`, clearing, and stale-price fallback
+- [x] `test_insurance_governance.rs`: ported to the current insurance API; obsolete cases deleted (see below)
+- [x] `test_insurance_premium.rs`: ported to the current `InsuranceConfig` and insurance client methods; obsolete cases deleted (see below)
+- [x] `test_insurance_self_claim.rs`: ported to the current `InsuranceClaim` fields and `submit_insurance_claim`; includes a proposer-cannot-claim-own-proposal case; obsolete cases deleted (see below)
 - [ ] `test_multitoken_swap.rs`: 26 compile errors; propose_token_swap is now propose_swap; swap types changed
 - [ ] `test_proposal_amendment.rs`: 10 compile errors; amend_proposal takes an extra argument (5 to 6)
 - [ ] `test_recovery_security_1702.rs`: 45 compile errors; uses types that are not imported or no longer exist (39 unresolved names)
@@ -369,6 +371,7 @@ These tested entry points or fields that do not exist anywhere in the contract (
 - `test_subscription_tier_usage.rs`
 - `test_token_allowlist.rs`
 - `test_velocity_history_authorization.rs`
+- Obsolete insurance cases removed while porting `test_insurance_governance.rs`, `test_insurance_premium.rs` and `test_insurance_self_claim.rs` (they referenced removed insurance entry points/fields)
 
 #### Ignored tests
 
