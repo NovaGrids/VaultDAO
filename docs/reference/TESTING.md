@@ -304,7 +304,7 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_metrics_buckets.rs` | Re-enabled; 4 test(s) ignored |
 | `test_multitoken_insurance.rs` | Deleted (obsolete, see below) |
 | `test_multitoken_limits.rs` | Deleted (obsolete, see below) |
-| `test_multitoken_swap.rs` | Quarantined in `src/quarantine/` |
+| `test_multitoken_swap.rs` | Re-enabled, all tests pass |
 | `test_overflow_checks.rs` | Re-enabled, all tests pass |
 | `test_pause_circuit_breaker.rs` | Re-enabled; 6 test(s) ignored |
 | `test_rbac_consistency.rs` | Re-enabled, all tests pass |
@@ -316,7 +316,7 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_retry.rs` | Re-enabled; 1 test(s) ignored |
 | `test_staking_lockup.rs` | Deleted (obsolete, see below) |
 | `test_staking_rewards.rs` | Deleted (obsolete, see below) |
-| `test_staking_slash_appeals_window.rs` | Quarantined in `src/quarantine/` |
+| `test_staking_slash_appeals_window.rs` | Re-enabled, all tests pass |
 | `test_staking_tier_progression.rs` | Deleted (obsolete, see below) |
 | `test_stream_autocomplete.rs` | Re-enabled; 4 test(s) ignored |
 | `test_stream_burst_config.rs` | Re-enabled, all tests pass |
@@ -326,6 +326,8 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_subscription_downgrade_grace.rs` | Re-enabled; 1 test(s) ignored |
 | `test_subscription_tier_usage.rs` | Deleted (obsolete, see below) |
 | `test_token_allowlist.rs` | Deleted (obsolete, see below) |
+| `test_token_limits.rs` | Re-enabled, all tests pass |
+| `test_treasurer_pause_recurring.rs` | Re-enabled, all tests pass |
 | `test_velocity_warning.rs` | Re-enabled; 2 test(s) ignored |
 
 #### Quarantined modules (`src/quarantine/`)
@@ -339,12 +341,12 @@ Do not compile against the current contract API. Fix, move back to `src/`, decla
 - [ ] `test_insurance_governance.rs`: 10 compile errors; insurance client methods renamed or removed
 - [ ] `test_insurance_premium.rs`: 10 compile errors; InsuranceConfig fields renamed; insurance client methods changed
 - [ ] `test_insurance_self_claim.rs`: 9 compile errors; InsuranceClaim fields renamed; file_insurance_claim is now submit_insurance_claim
-- [ ] `test_multitoken_swap.rs`: 26 compile errors; propose_token_swap is now propose_swap; swap types changed
+- [x] `test_multitoken_swap.rs`: 26 compile errors; propose_token_swap is now propose_swap; swap types changed
 - [ ] `test_proposal_amendment.rs`: 10 compile errors; amend_proposal takes an extra argument (5 to 6)
-- [ ] `test_recovery_security_1702.rs`: 45 compile errors; uses types that are not imported or no longer exist (39 unresolved names)
-- [ ] `test_staking_slash_appeals_window.rs`: 13 compile errors; staking types changed; helper constructors removed
-- [ ] `test_token_limits.rs`: 11 compile errors; set_token_limits argument types changed
-- [ ] `test_treasurer_pause_recurring.rs`: 12 compile errors; RecurringPayment.is_active replaced by status; schedule_payment arity changed (8 to 9)
+- [x] `test_recovery_security_1702.rs`: 45 compile errors; uses types that are not imported or no longer exist (39 unresolved names)
+- [x] `test_staking_slash_appeals_window.rs`: 13 compile errors; staking types changed; helper constructors removed
+- [x] `test_token_limits.rs`: 11 compile errors; set_token_limits argument types changed
+- [x] `test_treasurer_pause_recurring.rs`: 12 compile errors; RecurringPayment.is_active replaced by status; schedule_payment arity changed (8 to 9)
 
 #### Deleted as obsolete
 

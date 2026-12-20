@@ -399,8 +399,8 @@ mod test_escrow_mutual_consent;
 // mod test_escrow_multisig;
 // #[cfg(test)]
 // mod test_multitoken_limits;
-// #[cfg(test)]
-// mod test_multitoken_swap;
+#[cfg(test)]
+mod test_multitoken_swap;
 // #[cfg(test)]
 // mod test_stream_clawback;
 // #[cfg(test)]
@@ -658,6 +658,8 @@ mod test_rbac_consistency;
 #[cfg(test)]
 mod test_recovery_role_revocation;
 #[cfg(test)]
+mod test_recovery_security_1702;
+#[cfg(test)]
 mod test_recovery_expiry;
 #[cfg(test)]
 mod test_recovery_competing;
@@ -684,6 +686,8 @@ mod test_remove_signer_privileges;
 // mod test_retry; // file is corrupted on main (unbalanced delimiters), re-enable after repair
 #[cfg(test)]
 mod test_staking;
+#[cfg(test)]
+mod test_staking_slash_appeals_window;
 #[cfg(test)]
 mod test_stream_autocomplete;
 #[cfg(test)]
@@ -734,6 +738,10 @@ mod test_active_config_change;
 mod test_time_weighted_lock_token;
 #[cfg(test)]
 mod test_token_insurance;
+#[cfg(test)]
+mod test_token_limits;
+#[cfg(test)]
+mod test_treasurer_pause_recurring;
 #[cfg(test)]
 mod test_velocity_warning;
 #[cfg(test)]
