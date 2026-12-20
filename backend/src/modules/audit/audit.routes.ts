@@ -2,7 +2,13 @@ import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { validate } from "../../shared/validate.middleware.js";
-import { AuditService, generateMerkleProof, generateMerkleRoot, archiveEntries } from "./audit.service.js";
+import {
+  AuditService,
+  AuditTrailTooLargeError,
+  generateMerkleProof,
+  generateMerkleRoot,
+  archiveEntries,
+} from "./audit.service.js";
 import {
   getAuditController,
   exportAuditCsvController,
@@ -10,6 +16,10 @@ import {
 } from "./audit.controller.js";
 import { success, error } from "../../shared/http/response.js";
 import { ErrorCode } from "../../shared/http/errorCodes.js";
+import { createLogger } from "../../shared/logging/logger.js";
+import { requestIdStorage } from "../../shared/http/requestId.js";
+
+const logger = createLogger("audit-routes");
 
 // Issue #1165: Zod query schemas, co-located with the routes that use them.
 
@@ -26,12 +36,29 @@ const archiveQuerySchema = z.object({
   beforeEntry: z.coerce.number().int().min(0).optional(),
 });
 
+/**
+ * Logs the full failure server-side and sends a response that carries no
+ * upstream detail (RPC URLs, stack fragments, RPC error text).
+ */
+function handleRouteError(req: Request, res: Response, err: unknown): void {
+  if (err instanceof AuditTrailTooLargeError) {
+    error(res, { message: err.message, status: 409, code: ErrorCode.CONFLICT });
+    return;
+  }
+  logger.error("Audit request failed", {
+    requestId: (req as Request & { requestId?: string }).requestId ?? requestIdStorage.getStore(),
+    route: req.path,
+    error: err instanceof Error ? (err.stack ?? err.message) : String(err),
+  });
+  error(res, { message: "Internal server error", status: 500, code: ErrorCode.INTERNAL_ERROR });
+}
+
 export function createAuditRouter(
   rpcUrl: string,
   adminAuthMiddleware?: (req: any, res: any, next: any) => void,
+  service: AuditService = new AuditService(rpcUrl),
 ): Router {
   const router = Router();
-  const service = new AuditService(rpcUrl);
 
   router.get("/", getAuditController(service));
   router.get("/export", exportAuditCsvController(service));
@@ -45,11 +72,11 @@ export function createAuditRouter(
   router.get("/merkle-root", validate(contractIdQuerySchema, "query"), async (req: Request, res: Response) => {
     const contractId = req.query["contractId"] as string;
     try {
-      const page = await service.getAuditTrail(contractId, 0, 10000);
-      const root = generateMerkleRoot(page.data);
-      success(res, { merkleRoot: root, entryCount: page.data.length });
+      const entries = await service.getFullAuditTrail(contractId);
+      const root = generateMerkleRoot(entries);
+      success(res, { merkleRoot: root, entryCount: entries.length });
     } catch (err) {
-      error(res, { message: String(err), status: 500, code: ErrorCode.INTERNAL_ERROR });
+      handleRouteError(req, res, err);
     }
   });
 
@@ -61,11 +88,19 @@ export function createAuditRouter(
       const contractId = req.query["contractId"] as string;
       const index = Number(req.params["index"]);
       try {
-        const page = await service.getAuditTrail(contractId, 0, 10000);
-        const proof = generateMerkleProof(page.data, index);
+        const entries = await service.getFullAuditTrail(contractId);
+        if (index >= entries.length) {
+          error(res, {
+            message: `index ${index} is out of range: the audit trail has ${entries.length} entries`,
+            status: 404,
+            code: ErrorCode.NOT_FOUND,
+          });
+          return;
+        }
+        const proof = generateMerkleProof(entries, index);
         success(res, proof);
       } catch (err) {
-        error(res, { message: String(err), status: 500, code: ErrorCode.INTERNAL_ERROR });
+        handleRouteError(req, res, err);
       }
     },
   );
@@ -75,8 +110,8 @@ export function createAuditRouter(
     const beforeEntryRaw = req.query["beforeEntry"];
     const beforeEntry = beforeEntryRaw !== undefined ? Number(beforeEntryRaw) : 0;
     try {
-      const page = await service.getAuditTrail(contractId, 0, 10000);
-      const toArchive = beforeEntry > 0 ? page.data.slice(0, beforeEntry) : page.data;
+      const entries = await service.getFullAuditTrail(contractId);
+      const toArchive = beforeEntry > 0 ? entries.slice(0, beforeEntry) : entries;
       if (toArchive.length === 0) {
         error(res, { message: "No entries to archive", status: 400, code: ErrorCode.BAD_REQUEST });
         return;
@@ -84,7 +119,7 @@ export function createAuditRouter(
       const result = archiveEntries(toArchive);
       success(res, result);
     } catch (err) {
-      error(res, { message: String(err), status: 500, code: ErrorCode.INTERNAL_ERROR });
+      handleRouteError(req, res, err);
     }
   };
 
