@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 
 interface CacheEntry<T> {
   data: T;
@@ -7,16 +7,30 @@ interface CacheEntry<T> {
 }
 
 interface ProposalCache {
-  [key: string]: CacheEntry<any>;
+  [key: string]: CacheEntry<unknown>;
 }
 
 const DEFAULT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+const useMountedCheck = () => {
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  return useCallback(() => mounted.current, []);
+};
 
 /**
  * useProposalCache provides client-side caching for proposal data
  * to reduce API calls and improve performance
  */
 export const useProposalCache = <T,>(cacheName: string = 'proposals', ttl = DEFAULT_CACHE_TTL) => {
+  const isMounted = useMountedCheck();
   const [cache, setCache] = useState<ProposalCache>(() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -30,13 +44,14 @@ export const useProposalCache = <T,>(cacheName: string = 'proposals', ttl = DEFA
 
   // Save cache to sessionStorage when it changes
   useEffect(() => {
+    if (!isMounted()) return;
     if (typeof window === 'undefined') return;
     try {
       sessionStorage.setItem(`proposal_cache_${cacheName}`, JSON.stringify(cache));
     } catch (e) {
       console.warn('Failed to save cache:', e);
     }
-  }, [cache, cacheName]);
+  }, [cache, cacheName, isMounted]);
 
   const get = useCallback(
     (key: string): T | null => {
@@ -44,24 +59,27 @@ export const useProposalCache = <T,>(cacheName: string = 'proposals', ttl = DEFA
       if (!entry) return null;
 
       // Check if entry has expired
-      if (entry.ttl) {
+      if (entry.ttl !== undefined) {
         const age = Date.now() - entry.timestamp;
-        if (age > entry.ttl) {
-          setCache((prev) => {
-            const updated = { ...prev };
-            delete updated[key];
-            return updated;
-          });
+        if (age >= entry.ttl) {
+          if (isMounted()) {
+            setCache((prev) => {
+              const updated = { ...prev };
+              delete updated[key];
+              return updated;
+            });
+          }
           return null;
         }
       }
 
       return entry.data;
     },
-    [cache]
+    [cache, isMounted]
   );
 
   const set = useCallback((key: string, data: T, customTtl?: number) => {
+    if (!isMounted()) return;
     setCache((prev) => ({
       ...prev,
       [key]: {
@@ -70,9 +88,10 @@ export const useProposalCache = <T,>(cacheName: string = 'proposals', ttl = DEFA
         ttl: customTtl ?? ttl,
       },
     }));
-  }, [ttl]);
+  }, [isMounted, ttl]);
 
   const clear = useCallback((key?: string) => {
+    if (!isMounted()) return;
     if (key) {
       setCache((prev) => {
         const updated = { ...prev };
@@ -82,7 +101,7 @@ export const useProposalCache = <T,>(cacheName: string = 'proposals', ttl = DEFA
     } else {
       setCache({});
     }
-  }, []);
+  }, [isMounted]);
 
   const has = useCallback((key: string): boolean => {
     return get(key) !== null;
@@ -96,18 +115,21 @@ export const useProposalCache = <T,>(cacheName: string = 'proposals', ttl = DEFA
  * and then progressively loading more
  */
 export const useProgressiveLoading = <T,>(items: T[], pageSize: number = 20) => {
+  const isMounted = useMountedCheck();
   const [displayCount, setDisplayCount] = useState(pageSize);
 
   const displayedItems = items.slice(0, displayCount);
   const hasMore = displayCount < items.length;
 
   const loadMore = useCallback(() => {
+    if (!isMounted()) return;
     setDisplayCount((prev) => Math.min(prev + pageSize, items.length));
-  }, [items.length, pageSize]);
+  }, [isMounted, items.length, pageSize]);
 
   const reset = useCallback(() => {
+    if (!isMounted()) return;
     setDisplayCount(pageSize);
-  }, [pageSize]);
+  }, [isMounted, pageSize]);
 
   return { displayedItems, hasMore, loadMore, reset };
 };
@@ -120,13 +142,21 @@ export const useBatchLoading = <T,>(
   batchSize: number = 50,
   onBatchLoad?: (items: T[], batchIndex: number) => void
 ) => {
+  const isMounted = useMountedCheck();
   const [loadedBatches, setLoadedBatches] = useState<Set<number>>(new Set([0]));
 
   const totalBatches = Math.ceil(items.length / batchSize);
 
   const loadBatch = useCallback(
     (batchIndex: number) => {
-      if (batchIndex >= totalBatches || loadedBatches.has(batchIndex)) return;
+      if (!isMounted()) return;
+      if (
+        batchIndex !== loadedBatches.size ||
+        batchIndex >= totalBatches ||
+        loadedBatches.has(batchIndex)
+      ) {
+        return;
+      }
 
       const start = batchIndex * batchSize;
       const end = Math.min(start + batchSize, items.length);
@@ -136,7 +166,7 @@ export const useBatchLoading = <T,>(
 
       setLoadedBatches((prev) => new Set(prev).add(batchIndex));
     },
-    [batchSize, items, loadedBatches, totalBatches, onBatchLoad]
+    [batchSize, items, loadedBatches, totalBatches, onBatchLoad, isMounted]
   );
 
   return { loadedBatches, totalBatches, loadBatch };
