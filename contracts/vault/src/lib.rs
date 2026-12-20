@@ -436,8 +436,6 @@ mod test_multitoken_swap;
 // #[cfg(test)]
 // // TODO: test module file is corrupted by a bad merge; restore it to re-enable.
 // mod test_voting_deadline;
-// #[cfg(test)]
-// mod test_fee_cache;
 // Test modules. Every src/test*.rs file must be declared here: CI runs
 // scripts/check_test_modules.sh and fails on undeclared files. Modules that no
 // longer compile against the current API live in src/quarantine/ (not compiled)
@@ -600,6 +598,12 @@ mod test_escrow_expiration;
 mod test_escrow_milestone_partial_release;
 #[cfg(test)]
 mod test_escrow_dispute_timeout;
+#[cfg(test)]
+mod test_escrow_dispute_filing_deadline;
+#[cfg(test)]
+mod test_escrow_milestone_verification_event;
+#[cfg(test)]
+mod test_fee_cache;
 #[cfg(test)]
 mod test_escrow_expiry_precedence;
 #[cfg(test)]
