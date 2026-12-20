@@ -117,6 +117,7 @@ export async function fetchAllContractEvents({
     });
     const data = (await res.json()) as { result?: GetEventsResult; error?: { message?: string } };
     if (data.error) throw new Error(data.error.message ?? 'getEvents failed');
+    if (!res.ok) throw new Error(`getEvents failed: HTTP ${res.status}`);
 
     const events = data.result?.events ?? [];
     all.push(...events);

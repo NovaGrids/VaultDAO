@@ -1,7 +1,53 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { ProposalDiffViewer } from '../ProposalDiffViewer';
+import {
+  ALLOWED_ATTR,
+  ALLOWED_TAGS,
+  ProposalDiffViewer,
+  sanitizeMarkdown,
+} from '../ProposalDiffViewer';
+
+describe('sanitizeMarkdown', () => {
+  const payloads = [
+    {
+      name: 'mutation XSS across MathML and HTML parsing contexts',
+      html: '<math><mtext><table><mglyph><style><!--</style><img title="--><img src=x onerror=alert(1)>">',
+    },
+    {
+      name: 'SVG foreignObject namespace transitions',
+      html: '<svg><foreignObject><a href="javascript:alert(1)">click</a></foreignObject></svg>',
+    },
+    {
+      name: 'MathML namespace transitions',
+      html: '<math><mtext><a href="javascript:alert(1)">click</a></mtext></math>',
+    },
+    {
+      name: 'javascript URLs in allowed anchors',
+      html: '<a href="javascript:alert(1)">click</a>',
+    },
+  ];
+
+  it.each(payloads)('keeps $name inert', ({ html }) => {
+    const template = document.createElement('template');
+    template.innerHTML = sanitizeMarkdown(html);
+
+    expect(ALLOWED_TAGS).toEqual(['b', 'i', 'a', 'code', 'pre', 'ul', 'ol', 'li']);
+    expect(ALLOWED_ATTR).toEqual(['href']);
+    expect(
+      template.content.querySelector(
+        'script, svg, math, foreignObject, img, iframe, object, style, [onerror], [onclick], [href^="javascript:" i]'
+      )
+    ).toBeNull();
+
+    for (const element of template.content.querySelectorAll('*')) {
+      expect(ALLOWED_TAGS).toContain(element.localName);
+      for (const attribute of element.attributes) {
+        expect(['href']).toContain(attribute.name);
+      }
+    }
+  });
+});
 
 describe('ProposalDiffViewer', () => {
   const oldProposal = {

@@ -2,7 +2,7 @@
 
 VaultDAO is tested across three layers: a Soroban smart contract (Rust), a React frontend (Vitest), and a Node.js backend (native `node:test`). This guide covers all three, what to mock, what kind of test to reach for, and how it all runs in CI.
 
-As of this writing the project has **749 contract tests** (across 35 `test_*.rs` files), **571 frontend tests** (across 47 files), and **464 backend tests** (across 60 files). That's a real, substantial suite — the goal of this guide is to help you write tests that fit the existing patterns, not invent new ones.
+As of this writing the project has **749 contract tests** (across 39 `test_*.rs` files), **571 frontend tests** (across 47 files), and **464 backend tests** (across 60 files). That's a real, substantial suite — the goal of this guide is to help you write tests that fit the existing patterns, not invent new ones.
 
 ---
 
@@ -43,7 +43,7 @@ This roughly mirrors the actual test counts in the repo today (749 contract / 57
 
 ## 2. Smart Contract Testing (Rust)
 
-Tests live in `contracts/vault/src/test.rs` plus 34 feature-specific files (`test_attachments.rs`, `test_disputes.rs`, `test_staking.rs`, etc.) — split out so each file stays focused on one feature area.
+Tests live in `contracts/vault/src/test.rs` plus 38 feature-specific files (`test_attachments.rs`, `test_disputes.rs`, `test_staking.rs`, etc.) — split out so each file stays focused on one feature area.
 
 ### 2.1 Running Tests
 
@@ -297,16 +297,17 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_escrow_voting.rs` | Fixed on main, re-enabled; all tests pass |
 | `test_escrows_by_recipient.rs` | Fixed on main, re-enabled; all tests pass |
 | `test_fan_out_streams.rs` | Fixed on main, re-enabled; all tests pass |
-| `test_fee_cache.rs` | Quarantined in `src/quarantine/` |
+| `test_fee_cache.rs` | Re-enabled, all tests pass |
 | `test_fingerprint.rs` | Re-enabled; 5 test(s) ignored |
 | `test_gas_price_oracle.rs` | Re-enabled, all tests pass |
+| `test_governance_config_e2e.rs` | Re-enabled, all tests pass |
 | `test_insurance_governance.rs` | Re-enabled, all tests pass |
 | `test_insurance_premium.rs` | Re-enabled, all tests pass |
 | `test_insurance_self_claim.rs` | Re-enabled, all tests pass |
 | `test_metrics_buckets.rs` | Re-enabled; 4 test(s) ignored |
 | `test_multitoken_insurance.rs` | Deleted (obsolete, see below) |
 | `test_multitoken_limits.rs` | Deleted (obsolete, see below) |
-| `test_multitoken_swap.rs` | Quarantined in `src/quarantine/` |
+| `test_multitoken_swap.rs` | Re-enabled, all tests pass |
 | `test_overflow_checks.rs` | Re-enabled, all tests pass |
 | `test_pause_circuit_breaker.rs` | Re-enabled; 6 test(s) ignored |
 | `test_rbac_consistency.rs` | Re-enabled, all tests pass |
@@ -315,38 +316,43 @@ Files that existed under `src/` without a `mod` declaration, and what happened t
 | `test_recurring_conditions.rs` | Deleted (obsolete, see below) |
 | `test_recurring_dryrun.rs` | Deleted (obsolete, see below) |
 | `test_reentrancy.rs` | Re-enabled, all tests pass |
-| `test_retry.rs` | Re-enabled; 1 test(s) ignored |
+| `test_rejection_slashing.rs` | Re-enabled, all tests pass |
+| `test_retry.rs` | Re-enabled, all tests pass |
 | `test_staking_lockup.rs` | Deleted (obsolete, see below) |
 | `test_staking_rewards.rs` | Deleted (obsolete, see below) |
-| `test_staking_slash_appeals_window.rs` | Quarantined in `src/quarantine/` |
+| `test_staking_slash_appeals_window.rs` | Re-enabled, all tests pass |
 | `test_staking_tier_progression.rs` | Deleted (obsolete, see below) |
 | `test_stream_autocomplete.rs` | Re-enabled; 4 test(s) ignored |
 | `test_stream_burst_config.rs` | Re-enabled, all tests pass |
 | `test_stream_clawback.rs` | Fixed on main, re-enabled; all tests pass |
+| `test_storage_entry_count.rs` | Re-enabled, all tests pass |
 | `test_stream_pause_ttl.rs` | Fixed on main, re-enabled; all tests pass |
 | `test_subscription_auto_topup.rs` | Re-enabled, all tests pass |
 | `test_subscription_downgrade_grace.rs` | Re-enabled; 1 test(s) ignored |
 | `test_subscription_tier_usage.rs` | Deleted (obsolete, see below) |
 | `test_token_allowlist.rs` | Deleted (obsolete, see below) |
+| `test_token_limits.rs` | Re-enabled, all tests pass |
+| `test_treasurer_pause_recurring.rs` | Re-enabled, all tests pass |
 | `test_velocity_warning.rs` | Re-enabled; 2 test(s) ignored |
+| `test_voting_deadline.rs` | Re-enabled, all tests pass |
 
 #### Quarantined modules (`src/quarantine/`)
 
 Do not compile against the current contract API. Fix, move back to `src/`, declare in `lib.rs`, then tick the box.
 
-- [ ] `test_escrow_dispute_filing_deadline.rs`: 52 compile errors; escrow/dispute types changed; getters renamed
-- [ ] `test_escrow_milestone_verification_event.rs`: 29 compile errors; Result-style assertions on value returns; milestone API changed
-- [ ] `test_fee_cache.rs`: 16 compile errors; fee types changed; fee cache client methods renamed
+- [x] `test_escrow_dispute_filing_deadline.rs`: Re-enabled, all tests pass
+- [x] `test_escrow_milestone_verification_event.rs`: Re-enabled, all tests pass
+- [x] `test_fee_cache.rs`: Re-enabled, all tests pass
 - [x] `test_gas_price_oracle.rs`: ported to the current oracle config API (`set_gas_price_oracle`, `clear_gas_price_oracle`, `get_gas_price_oracle`); covers admin-only setting, rejection of `max_staleness = 0`, clearing, and stale-price fallback
 - [x] `test_insurance_governance.rs`: ported to the current insurance API; obsolete cases deleted (see below)
 - [x] `test_insurance_premium.rs`: ported to the current `InsuranceConfig` and insurance client methods; obsolete cases deleted (see below)
 - [x] `test_insurance_self_claim.rs`: ported to the current `InsuranceClaim` fields and `submit_insurance_claim`; includes a proposer-cannot-claim-own-proposal case; obsolete cases deleted (see below)
-- [ ] `test_multitoken_swap.rs`: 26 compile errors; propose_token_swap is now propose_swap; swap types changed
+- [x] `test_multitoken_swap.rs`: 26 compile errors; propose_token_swap is now propose_swap; swap types changed
 - [ ] `test_proposal_amendment.rs`: 10 compile errors; amend_proposal takes an extra argument (5 to 6)
-- [ ] `test_recovery_security_1702.rs`: 45 compile errors; uses types that are not imported or no longer exist (39 unresolved names)
-- [ ] `test_staking_slash_appeals_window.rs`: 13 compile errors; staking types changed; helper constructors removed
-- [ ] `test_token_limits.rs`: 11 compile errors; set_token_limits argument types changed
-- [ ] `test_treasurer_pause_recurring.rs`: 12 compile errors; RecurringPayment.is_active replaced by status; schedule_payment arity changed (8 to 9)
+- [x] `test_recovery_security_1702.rs`: 45 compile errors; uses types that are not imported or no longer exist (39 unresolved names)
+- [x] `test_staking_slash_appeals_window.rs`: 13 compile errors; staking types changed; helper constructors removed
+- [x] `test_token_limits.rs`: 11 compile errors; set_token_limits argument types changed
+- [x] `test_treasurer_pause_recurring.rs`: 12 compile errors; RecurringPayment.is_active replaced by status; schedule_payment arity changed (8 to 9)
 
 #### Deleted as obsolete
 
@@ -375,7 +381,7 @@ These tested entry points or fields that do not exist anywhere in the contract (
 
 #### Ignored tests
 
-143 tests compile but fail against the current contract and are `#[ignore]`d. Most are fixtures written before the minimum threshold became 2 (#1523). Fix a module, remove its `#[ignore]` attributes, then tick the box.
+137 tests compile but fail against the current contract and are `#[ignore]`d. Most are fixtures written before the minimum threshold became 2 (#1523). Fix a module, remove its `#[ignore]` attributes, then tick the box.
 
 - [ ] `test_proposal_expiration.rs` (13): 13 × unwrap on HostError(Value, InvalidInput) against the current contract
 - [ ] `test.rs` (12): 8 × assertion does not hold against the current contract; 2 × fails with VaultError::DuplicateProposal against the current contract; 1 × unknown; 1 × flow approves once; needs a second approval now that threshold is at least 2 (ProposalNotApproved)
@@ -391,7 +397,6 @@ These tested entry points or fields that do not exist anywhere in the contract (
 - [ ] `test_fingerprint.rs` (5): 1 × first proposal should succeed; 2 × assertion does not hold against the current contract; 2 × called `Result::unwrap()` on an `Err` value: Err(Abort)
 - [ ] `test_proposal_ttl_extension_on_read.rs` (5): 5 × unwrap on HostError(Value, InvalidInput) against the current contract
 - [ ] `test_threshold_unilateral_reduction.rs` (5): 3 × auth mock conflict (Auth, ExistingValue); 1 × first reduction must succeed in creating a proposal; 1 × a valid reduction after a rejected one must still be allowed
-- [ ] `test_voting_deadline.rs` (5): 2 × host storage error: Storage InternalError; 3 × assertion does not hold against the current contract
 - [ ] `test_metrics_buckets.rs` (4): 3 × flow approves once; needs a second approval now that threshold is at least 2 (ProposalNotApproved); 1 × this function is not accessible outside of a contract, wrap the call with `env.as_contract()` to access it from a partic
 - [ ] `test_proposal_management.rs` (4): 1 × unwrap on HostError(Value, InvalidInput) against the current contract; 1 × fails with VaultError::InsufficientRole against the current contract; 2 × fails with VaultError::Unauthorized against the current contract
 - [ ] `test_stream_autocomplete.rs` (4): 4 × fixture has fewer signers than its threshold (ThresholdTooHigh)
@@ -401,7 +406,6 @@ These tested entry points or fields that do not exist anywhere in the contract (
 - [ ] `test_comment_threading.rs` (1): 1 × assertion does not hold against the current contract
 - [ ] `test_hooks.rs` (1): 1 × fixture has fewer signers than its threshold (ThresholdTooHigh)
 - [ ] `test_participation_scoring.rs` (1): 1 × host storage error: Storage InternalError
-- [ ] `test_retry.rs` (1): 1 × fixture has fewer signers than its threshold (ThresholdTooHigh)
 - [ ] `test_signers_with_roles.rs` (1): 1 × assertion does not hold against the current contract
 - [ ] `test_spending_limit_invariants_proptest.rs` (1): 1 × this function is not accessible outside of a contract, wrap the call with `env.as_contract()` to access it from a partic
 - [ ] `test_staking_slashing.rs` (1): 1 × flow approves once; needs a second approval now that threshold is at least 2 (ProposalNotApproved)

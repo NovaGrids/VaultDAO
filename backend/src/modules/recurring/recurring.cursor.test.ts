@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getAllRecurringController } from "./recurring.controller.js";
+import { getAllRecurringController, getDueWithLookaheadController } from "./recurring.controller.js";
 import {
   MemoryRecurringStorageAdapter,
   RecurringIndexerService,
@@ -197,4 +197,68 @@ test("getAllRecurringController offset mode: backward-compatible with offset+lim
   assert.equal(body.data.total, 5);
   // Offset mode: no nextCursor
   assert.equal(body.data.nextCursor, undefined);
+});
+
+test("page requests never ask the service or storage for more than limit + 1 items", async () => {
+  const limit = 2;
+  const storage = new MemoryRecurringStorageAdapter();
+  for (const id of ["p1", "p2", "p3", "p4", "p5"]) await storage.save(makePayment(id));
+  const service = new RecurringIndexerService(createTestEnv(), storage);
+  service.getStatus = () => ({ lastLedgerProcessed: 9_000 }) as any;
+
+  const requested: number[] = [];
+  const getPayments = service.getPayments.bind(service);
+  service.getPayments = async (filter, page, ledger) => {
+    requested.push(page?.limit ?? Infinity);
+    return getPayments(filter, page, ledger);
+  };
+  const getDuePaymentsPage = service.getDuePaymentsPage.bind(service);
+  service.getDuePaymentsPage = async (ledger, page) => {
+    requested.push(page.limit);
+    return getDuePaymentsPage(ledger, page);
+  };
+  const getPage = storage.getPage.bind(storage);
+  storage.getPage = async (filter, page) => {
+    requested.push(page.limit);
+    const result = await getPage(filter, page);
+    assert.ok(result.items.length <= limit + 1);
+    return result;
+  };
+  storage.getAll = async () => assert.fail("page requests must not load every payment");
+
+  // Walk every cursor page.
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const { res, state } = createMockResponse();
+    const query: Record<string, string> = { limit: String(limit), ...(cursor ? { cursor } : {}) };
+    await getAllRecurringController(service)({ query } as any, res as any, (() => {}) as any);
+    assert.equal(state.statusCode, 200);
+    const page = (state.body as any).data;
+    assert.equal(page.total, 5);
+    seen.push(...page.data.map((p: any) => p.paymentId));
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert.deepEqual(seen, ["p1", "p2", "p3", "p4", "p5"]);
+
+  const { res, state } = createMockResponse();
+  await getDueWithLookaheadController(service)(
+    { query: { limit: String(limit), offset: "1" } } as any,
+    res as any,
+    (() => {}) as any,
+  );
+  const due = (state.body as any).data;
+  assert.deepEqual(due.data.map((p: any) => p.paymentId), ["p2", "p3"]);
+  assert.equal(due.total, 5);
+
+  assert.equal(requested.length, 8);
+  assert.ok(requested.every((n) => n <= limit + 1));
+});
+
+test("cursor falls back to its offset when the boundary payment was deleted", async () => {
+  const storage = new MemoryRecurringStorageAdapter();
+  for (const id of ["p1", "p3", "p4"]) await storage.save(makePayment(id));
+  const page = await storage.getPage(undefined, { offset: 1, limit: 1, afterId: "p2" });
+  assert.deepEqual(page.items.map((p) => p.paymentId), ["p3"]);
+  assert.equal(page.offset, 1);
 });

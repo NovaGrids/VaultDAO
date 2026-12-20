@@ -18,6 +18,80 @@ function toDateKey(iso: string): string {
   return iso.slice(0, 10);
 }
 
+/**
+ * Exact amount arithmetic for i128 string amounts.
+ *
+ * Amounts may arrive as integers ("1000000000000000000000"), decimal strings
+ * ("12.5"), numbers, or be missing. We parse them into a scaled BigInt so that
+ * sums never lose precision through floating point arithmetic.
+ */
+interface ParsedAmount {
+  value: bigint;
+  scale: number;
+}
+
+function parseAmount(raw: unknown): ParsedAmount {
+  if (raw === null || raw === undefined) return { value: 0n, scale: 0 };
+  const str = String(raw).trim();
+  if (!str) return { value: 0n, scale: 0 };
+
+  // Handle scientific notation by falling back to a normalized decimal string.
+  let normalized = str;
+  if (/e/i.test(normalized)) {
+    const num = Number(normalized);
+    if (!Number.isFinite(num)) return { value: 0n, scale: 0 };
+    normalized = num.toFixed(18).replace(/0+$/, '').replace(/\.$/, '');
+  }
+
+  const negative = normalized.startsWith('-');
+  const unsigned = negative || normalized.startsWith('+') ? normalized.slice(1) : normalized;
+  const [intPartRaw, fracPartRaw = ''] = unsigned.split('.');
+  const intPart = intPartRaw.replace(/[^0-9]/g, '') || '0';
+  const fracPart = fracPartRaw.replace(/[^0-9]/g, '');
+  const digits = `${intPart}${fracPart}` || '0';
+  const value = BigInt(digits) * (negative ? -1n : 1n);
+  return { value, scale: fracPart.length };
+}
+
+function alignScales(a: ParsedAmount, b: ParsedAmount): [bigint, bigint, number] {
+  if (a.scale === b.scale) return [a.value, b.value, a.scale];
+  if (a.scale > b.scale) {
+    return [a.value, b.value * 10n ** BigInt(a.scale - b.scale), a.scale];
+  }
+  return [a.value * 10n ** BigInt(b.scale - a.scale), b.value, b.scale];
+}
+
+function addAmounts(a: ParsedAmount, b: ParsedAmount): ParsedAmount {
+  const [av, bv, scale] = alignScales(a, b);
+  return { value: av + bv, scale };
+}
+
+function sumAmounts(raws: unknown[]): ParsedAmount {
+  return raws.reduce<ParsedAmount>((acc, raw) => addAmounts(acc, parseAmount(raw)), {
+    value: 0n,
+    scale: 0,
+  });
+}
+
+function parsedToNumber(parsed: ParsedAmount): number {
+  if (parsed.scale === 0) return Number(parsed.value);
+  return Number(parsed.value) / 10 ** parsed.scale;
+}
+
+function parsedToExactString(parsed: ParsedAmount): string {
+  if (parsed.scale === 0) return parsed.value.toString();
+  const negative = parsed.value < 0n;
+  const digits = (negative ? -parsed.value : parsed.value).toString().padStart(parsed.scale + 1, '0');
+  const intPart = digits.slice(0, digits.length - parsed.scale);
+  const fracPart = digits.slice(digits.length - parsed.scale).replace(/0+$/, '');
+  const body = fracPart ? `${intPart}.${fracPart}` : intPart;
+  return negative ? `-${body}` : body;
+}
+
+function amountToNumber(raw: unknown): number {
+  return parsedToNumber(parseAmount(raw));
+}
+
 export function filterTransactionsByDateRange<T extends { timestamp: string }>(
   transactions: T[],
   from?: string,
@@ -93,16 +167,20 @@ export function aggregateProposalTrends(
 }
 
 export function aggregateSpendingByToken(activities: ActivityLike[]): SpendingSlice[] {
-  const byToken: Record<string, { value: number; count: number }> = {};
+  const byToken: Record<string, { value: ParsedAmount; count: number }> = {};
   activities.forEach((a) => {
     if (a.type !== 'proposal_executed') return;
-    const amount = Number(a.details?.amount ?? 0) || 0;
+    const amount = parseAmount(a.details?.amount);
     const token = (a.details?.recipient ? String(a.details.recipient).slice(0, 8) : 'Unknown') || 'Unknown';
-    if (!byToken[token]) byToken[token] = { value: 0, count: 0 };
-    byToken[token].value += amount;
+    if (!byToken[token]) byToken[token] = { value: { value: 0n, scale: 0 }, count: 0 };
+    byToken[token].value = addAmounts(byToken[token].value, amount);
     byToken[token].count += 1;
   });
-  return Object.entries(byToken).map(([name, { value, count }]) => ({ name, value, count }));
+  return Object.entries(byToken).map(([name, { value, count }]) => ({
+    name,
+    value: parsedToNumber(value),
+    count,
+  }));
 }
 
 export function aggregateSignerActivity(
@@ -129,19 +207,19 @@ export function aggregateTreasuryBalance(
   range: AnalyticsTimeRange
 ): TreasuryBalancePoint[] {
   const { start, end } = getRangeDates(range);
-  const byDate: Record<string, Record<string, number>> = {};
-  let running = 0;
+  const byDate: Record<string, { total: ParsedAmount }> = {};
+  let running: ParsedAmount = { value: 0n, scale: 0 };
   const executed = activities
     .filter((a) => a.type === 'proposal_executed' && inRange(a.timestamp, start, end))
-    .map((a) => ({ date: toDateKey(a.timestamp), amount: Number(a.details?.amount ?? 0) || 0 }))
+    .map((a) => ({ date: toDateKey(a.timestamp), amount: parseAmount(a.details?.amount) }))
     .sort((x, y) => x.date.localeCompare(y.date));
   executed.forEach(({ date, amount }) => {
-    running += amount;
-    if (!byDate[date]) byDate[date] = { total: 0 };
+    running = addAmounts(running, amount);
+    if (!byDate[date]) byDate[date] = { total: { value: 0n, scale: 0 } };
     byDate[date].total = running;
   });
   const sorted = Object.keys(byDate).sort();
-  return sorted.map((date) => ({ date, ...byDate[date] }));
+  return sorted.map((date) => ({ date, total: parsedToNumber(byDate[date].total) }));
 }
 
 export function computeStats(activities: ActivityLike[]): Pick<
@@ -187,10 +265,7 @@ export function computeStats(activities: ActivityLike[]): Pick<
   const topRecipient =
     Object.entries(recipientCount).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—';
 
-  const totalVolume = executed.reduce(
-    (s, a) => s + (Number(a.details?.amount ?? 0) || 0),
-    0
-  );
+  const totalVolume = parsedToNumber(sumAmounts(executed.map((a) => a.details?.amount)));
 
   const pendingCount = Math.max(0, created.length - executed.length - rejected.length);
 
@@ -246,13 +321,16 @@ export function aggregateDailySpending(
   range: AnalyticsTimeRange
 ): DailySpendingPoint[] {
   const { start, end } = getRangeDates(range);
-  const byDate: Record<string, number> = {};
+  const byDate: Record<string, ParsedAmount> = {};
   activities.forEach((a) => {
     if (a.type !== 'proposal_executed' || !inRange(a.timestamp, start, end)) return;
     const key = toDateKey(a.timestamp);
-    byDate[key] = (byDate[key] ?? 0) + (Number(a.details?.amount ?? 0) || 0);
+    const current = byDate[key] ?? { value: 0n, scale: 0 };
+    byDate[key] = addAmounts(current, parseAmount(a.details?.amount));
   });
-  return Object.keys(byDate).sort().map((date) => ({ date, amount: byDate[date] }));
+  return Object.keys(byDate)
+    .sort()
+    .map((date) => ({ date, amount: parsedToNumber(byDate[date]) }));
 }
 
 export function aggregateProposalOutcomes(
@@ -278,16 +356,20 @@ export function aggregateTopRecipients(
   limit = 5
 ): RecipientBar[] {
   const { start, end } = getRangeDates(range);
-  const byRecipient: Record<string, { total: number; count: number }> = {};
+  const byRecipient: Record<string, { total: ParsedAmount; count: number }> = {};
   activities.forEach((a) => {
     if (a.type !== 'proposal_executed' || !inRange(a.timestamp, start, end)) return;
     const addr = String(a.details?.recipient ?? 'unknown');
-    if (!byRecipient[addr]) byRecipient[addr] = { total: 0, count: 0 };
-    byRecipient[addr].total += Number(a.details?.amount ?? 0) || 0;
+    if (!byRecipient[addr]) byRecipient[addr] = { total: { value: 0n, scale: 0 }, count: 0 };
+    byRecipient[addr].total = addAmounts(byRecipient[addr].total, parseAmount(a.details?.amount));
     byRecipient[addr].count += 1;
   });
   return Object.entries(byRecipient)
-    .map(([address, { total, count }]) => ({ address, total, count }))
+    .map(([address, { total, count }]) => ({
+      address,
+      total: parsedToNumber(total),
+      count,
+    }))
     .sort((a, b) => b.total - a.total)
     .slice(0, limit);
 }

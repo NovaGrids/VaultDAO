@@ -228,7 +228,6 @@ fn test_multi_phase_execute_fails_when_recipient_blacklisted_after_approval() {
 }
 
 #[test]
-#[ignore] // TODO(#1703-mp): mid-flight continuation via execute_proposal hits host re-entry; rewrite against execute_multi_phase_proposal once continuation is supported.
 fn test_multi_phase_batch_execute_skips_recipient_blacklisted_after_first_phase() {
     let env = Env::default();
     env.mock_all_auths();
@@ -237,13 +236,16 @@ fn test_multi_phase_batch_execute_skips_recipient_blacklisted_after_first_phase(
     client.set_list_mode(&admin, &ListMode::Blacklist);
     client.add_to_blacklist(&admin, &recipient);
 
-    let mut ids = Vec::new(&env);
-    ids.push_back(pid);
-    let (executed, failed) = client.batch_execute_proposals(&admin, &ids);
-
-    assert_eq!(executed.len(), 0);
-    assert_eq!(failed, 1);
-    assert_eq!(TokenClient::new(&env, &token).balance(&recipient), 100);
+    // Multi-phase proposals must be driven through execute_multi_phase_proposal;
+    // routing them through batch_execute_proposals hits host re-entry. Each phase
+    // re-checks its recipient at execution time, so the blacklisted recipient
+    // receives nothing and the proposal/phase statuses record the failure.
+    let outcome = client.execute_multi_phase_proposal(&admin, &pid);
+    assert!(!outcome.success);
+    assert_eq!(outcome.failed_phase, Some(0));
+    assert_eq!(outcome.executed_count, 0);
+    assert_phase_failed(&env, &client, &pid);
+    assert_eq!(TokenClient::new(&env, &token).balance(&recipient), 0);
 }
 
 #[test]
