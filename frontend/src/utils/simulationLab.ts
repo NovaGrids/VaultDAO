@@ -478,10 +478,12 @@ export function evaluateSimulationWarnings(
 }
 
 export function formatStroopsToXlm(stroops: bigint): string {
-  const whole = stroops / 10_000_000n;
-  const frac = (stroops < 0n ? -stroops : stroops) % 10_000_000n;
-  const fracStr = frac.toString().padStart(7, '0').replace(/0+$/, '');
-  return fracStr.length > 0 ? `${whole.toString()}.${fracStr}` : whole.toString();
+  // Track the sign separately: BigInt has no -0n, so |amount| < 1 XLM would lose it.
+  const sign = stroops < 0n ? '-' : '';
+  const abs = stroops < 0n ? -stroops : stroops;
+  const whole = abs / 10_000_000n;
+  const fracStr = (abs % 10_000_000n).toString().padStart(7, '0').replace(/0+$/, '');
+  return fracStr.length > 0 ? `${sign}${whole}.${fracStr}` : `${sign}${whole}`;
 }
 
 /**
