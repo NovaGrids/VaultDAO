@@ -381,17 +381,11 @@ fn test_cancellation_refunds_insurance_that_rejection_slashes() {
 // Hardened `reject_proposal`
 // ============================================================================
 
-/// A vault with `threshold` signers required to reject, and a paused flag the
-/// caller can flip. Returns `(client, admin, proposer, token, contract_id)`.
-fn setup_rejection_vault(
-    env: &Env,
-    threshold: u32,
-    signer_count: u32,
-) -> (VaultDAOClient<'_>, Address, Address, Address, Address) {
+// ============================================================================
 // Rejection voting semantics
 // ============================================================================
 
-/// A proposal with `threshold` signers, so a single reject vote is not enough.
+/// A vault with `threshold` signers required to reject.
 ///
 /// Returns `(client, admin, proposer, other_signer, token, contract_id)`.
 fn setup_with_threshold(
@@ -423,9 +417,6 @@ fn setup_with_threshold(
     let mut signers = Vec::new(env);
     signers.push_back(admin.clone());
     signers.push_back(proposer.clone());
-    for _ in 2..signer_count {
-        signers.push_back(Address::generate(env));
-    }
     signers.push_back(other.clone());
 
     client.initialize(
@@ -464,16 +455,33 @@ fn setup_with_threshold(
                 initial_backoff_ledgers: 0,
             },
             recovery_config: crate::types::RecoveryConfig::default(env),
-            staking_config: staking_config(false, 10),
             staking_config: staking.clone(),
             proposal_id_prefix: 0,
         },
     );
 
     client.set_role(&admin, &proposer, &Role::Treasurer);
-    client.update_staking_config(&admin, &staking_config(false, 10));
-    client.set_insurance_config(&admin, &insurance_config(true, 30));
+    client.update_staking_config(&admin, &staking);
+    client.set_insurance_config(&admin, &insurance);
 
+    (client, admin, proposer, other, token, contract_id)
+}
+
+/// A vault with `threshold` signers required to reject.
+///
+/// Returns `(client, admin, proposer, token, contract_id)`.
+fn setup_rejection_vault(
+    env: &Env,
+    threshold: u32,
+    signer_count: u32,
+) -> (VaultDAOClient<'_>, Address, Address, Address, Address) {
+    let (client, admin, proposer, _other, token, contract_id) = setup_with_threshold(
+        env,
+        threshold,
+        insurance_config(true, 30),
+        staking_config(false, 10),
+    );
+    let _ = signer_count;
     (client, admin, proposer, token, contract_id)
 }
 
@@ -512,22 +520,34 @@ fn test_reject_proposal_single_signer_blocked_until_threshold() {
     let (id, before) = rejection_proposal(&env, &client, &proposer, &token, &cid);
 
     client.reject_proposal(&admin, &id, &Symbol::new(&env, "no"));
-    client.update_staking_config(&admin, &staking);
-    client.set_insurance_config(&admin, &insurance);
 
-    (client, admin, proposer, other, token, contract_id)
+    assert_eq!(
+        client.get_proposal(&id).status,
+        ProposalStatus::Pending,
+        "one reject vote is below the threshold"
+    );
+    assert_eq!(
+        client.get_insurance_pool_balance(&token),
+        0,
+        "no slashing before the rejection threshold is met"
+    );
+    assert_eq!(
+        balance(&env, &token, &proposer),
+        before,
+        "no penalty fires before the rejection threshold is met"
+    );
 }
 
 #[test]
 fn test_non_snapshot_signer_cannot_reject() {
     let env = Env::default();
-    let (client, _admin, proposer, _other, token, cid) =
+    let (client, admin, proposer, _other, token, cid) =
         setup_with_threshold(&env, 1, insurance_config(true, 30), staking_config(false, 10));
     let (id, _) = escrowed_proposal(&env, &client, &proposer, &token, &cid);
 
     // A signer added after the proposal snapshot is not eligible to vote.
     let late = Address::generate(&env);
-    client.set_role(&_admin, &late, &Role::Treasurer);
+    client.set_role(&admin, &late, &Role::Treasurer);
 
     let res = client.try_reject_proposal(&late, &id, &Symbol::new(&env, "no"));
     assert!(res.is_err(), "a non-snapshot signer cannot reject");
@@ -539,7 +559,7 @@ fn test_single_reject_vote_does_not_reject_when_threshold_above_one() {
     let env = Env::default();
     let (client, _admin, proposer, other, token, cid) =
         setup_with_threshold(&env, 2, insurance_config(true, 30), staking_config(false, 10));
-    let (id, _) = escrowed_proposal(&env, &client, &proposer, &token, &cid);
+    let (id, before) = escrowed_proposal(&env, &client, &proposer, &token, &cid);
 
     client.reject_proposal(&other, &id, &Symbol::new(&env, "nope"));
 
@@ -584,7 +604,7 @@ fn test_reject_proposal_reaches_threshold_and_slashes() {
 #[test]
 fn test_reject_proposal_requires_snapshot_membership() {
     let env = Env::default();
-    let (client, admin, proposer, token, cid) = setup_rejection_vault(&env, 1, 2);
+    let (client, _admin, proposer, token, cid) = setup_rejection_vault(&env, 1, 2);
     let (id, _) = rejection_proposal(&env, &client, &proposer, &token, &cid);
 
     let outsider = Address::generate(&env);
@@ -625,12 +645,6 @@ fn test_reject_proposal_refunds_spending_reservation() {
         client.get_reserved_spending(&token),
         reserved_before - AMOUNT,
         "final rejection releases the spending reservation"
-        "one reject vote is below the threshold"
-    );
-    assert_eq!(
-        client.get_insurance_pool_balance(&token),
-        0,
-        "no slashing before the rejection threshold is met"
     );
 }
 
@@ -664,7 +678,7 @@ fn test_rejection_blocked_while_paused() {
 #[test]
 fn test_rejection_refunds_spending_buckets() {
     let env = Env::default();
-    let (client, admin, proposer, other, token, cid) =
+    let (client, _admin, proposer, other, token, cid) =
         setup_with_threshold(&env, 1, insurance_config(true, 30), staking_config(false, 10));
     let (id, _) = escrowed_proposal(&env, &client, &proposer, &token, &cid);
 
@@ -686,9 +700,6 @@ fn test_rejection_refunds_spending_buckets() {
 }
 
 #[test]
-fn test_reject_proposal_prunes_tag_index() {
-    let env = Env::default();
-    let (client, admin, proposer, token, cid) = setup_rejection_vault(&env, 1, 2);
 fn test_rejection_prunes_tags_from_index() {
     let env = Env::default();
     let (client, admin, proposer, other, token, cid) =
@@ -697,7 +708,6 @@ fn test_rejection_prunes_tags_from_index() {
     StellarAssetClient::new(&env, &token).mint(&cid, &AMOUNT);
     StellarAssetClient::new(&env, &token).mint(&proposer, &(INSURANCE + STAKE));
 
-    let tag = Symbol::new(&env, "payroll");
     let tag = Symbol::new(&env, "tagged");
     let mut tags = Vec::new(&env);
     tags.push_back(tag.clone());
@@ -709,24 +719,12 @@ fn test_rejection_prunes_tags_from_index() {
         &AMOUNT,
         &tag,
         &Priority::Normal,
-        &Vec::new(&env),
-        &Symbol::new(&env, "test"),
-        &Priority::Normal,
         &tags,
         &ConditionLogic::And,
         &INSURANCE,
     );
 
     assert!(
-        client.get_proposals_by_tag(&tag).contains(&id),
-        "the tag index tracks the pending proposal"
-    );
-
-    client.reject_proposal(&admin, &id, &Symbol::new(&env, "no"));
-
-    assert!(
-        !client.get_proposals_by_tag(&tag).contains(&id),
-        "a rejected proposal is pruned from the tag index"
         !client.get_proposals_by_tag(&tag).is_empty(),
         "the tag is indexed while the proposal is live"
     );
@@ -737,6 +735,7 @@ fn test_rejection_prunes_tags_from_index() {
         client.get_proposals_by_tag(&tag).is_empty(),
         "the tag is pruned from the index on rejection"
     );
+    let _ = admin;
 }
 
 #[test]
@@ -763,6 +762,9 @@ fn test_reject_proposal_no_slashing_below_threshold() {
         before,
         "no penalty fires below the rejection threshold"
     );
+}
+
+#[test]
 fn test_slashes_only_when_rejection_threshold_met() {
     let env = Env::default();
     let (client, admin, proposer, other, token, cid) =

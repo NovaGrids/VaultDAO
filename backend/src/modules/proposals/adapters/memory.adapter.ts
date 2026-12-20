@@ -12,12 +12,23 @@ import {
   ProposalActivityType,
 } from "../types.js";
 
+/** Chronological copy of `records`; ties keep insertion order, like SQLite. */
+function chronological(
+  records: readonly ProposalActivityRecord[],
+): ProposalActivityRecord[] {
+  return [...records].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+}
+
 /**
  * In-memory persistence adapter for development and testing.
  * This can be replaced with database adapters in production.
  */
 export class MemoryProposalPersistence implements ProposalActivityPersistence {
   private records: Map<string, ProposalActivityRecord[]> = new Map();
+  /** Every record in insertion order, for queries that span proposals. */
+  private log: ProposalActivityRecord[] = [];
 
   /**
    * Saves a single activity record.
@@ -26,6 +37,7 @@ export class MemoryProposalPersistence implements ProposalActivityPersistence {
     const existing = this.records.get(record.proposalId) ?? [];
     existing.push(record);
     this.records.set(record.proposalId, existing);
+    this.log.push(record);
   }
 
   /**
@@ -42,24 +54,16 @@ export class MemoryProposalPersistence implements ProposalActivityPersistence {
    */
   public async getByProposalId(proposalId: string): Promise<ProposalActivityRecord[]> {
     const records = this.records.get(proposalId);
-    return records ? [...records] : [];
+    return records ? chronological(records) : [];
   }
 
   /**
    * Gets all activity records for a contract.
    */
   public async getByContractId(contractId: string): Promise<ProposalActivityRecord[]> {
-    const result: ProposalActivityRecord[] = [];
-
-    for (const records of this.records.values()) {
-      for (const record of records) {
-        if (record.metadata.contractId === contractId) {
-          result.push(record);
-        }
-      }
-    }
-
-    return result;
+    return chronological(
+      this.log.filter((record) => record.metadata.contractId === contractId),
+    );
   }
 
   /**
@@ -69,20 +73,13 @@ export class MemoryProposalPersistence implements ProposalActivityPersistence {
     contractId: string,
     txHash: string,
   ): Promise<ProposalActivityRecord[]> {
-    const result: ProposalActivityRecord[] = [];
-
-    for (const records of this.records.values()) {
-      for (const record of records) {
-        if (
+    return chronological(
+      this.log.filter(
+        (record) =>
           record.metadata.contractId === contractId &&
-          record.metadata.transactionHash === txHash
-        ) {
-          result.push(record);
-        }
-      }
-    }
-
-    return result;
+          record.metadata.transactionHash === txHash,
+      ),
+    );
   }
 
   /**
@@ -96,9 +93,7 @@ export class MemoryProposalPersistence implements ProposalActivityPersistence {
     }
 
     // Sort by timestamp
-    const sortedRecords = [...records].sort(
-      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-    );
+    const sortedRecords = chronological(records);
 
     const createdRecord = sortedRecords.find(
       (r) => r.type === ProposalActivityType.CREATED
@@ -121,6 +116,7 @@ export class MemoryProposalPersistence implements ProposalActivityPersistence {
    */
   public async clear(): Promise<void> {
     this.records.clear();
+    this.log = [];
   }
 
   /**

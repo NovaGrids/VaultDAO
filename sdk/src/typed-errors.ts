@@ -244,6 +244,11 @@ const ON_CHAIN_FAMILY: Readonly<Record<number, ContractErrorFamily>> = {
   [ContractErrorCode.VestingNotFound]: "Streaming",
   [ContractErrorCode.LockAlreadyActive]: "Streaming",
   [ContractErrorCode.VestingCapReached]: "Streaming",
+  [ContractErrorCode.RetryError]: "Other",
+  [ContractErrorCode.BridgeError]: "Other",
+  [ContractErrorCode.DisputeNotFound]: "Other",
+  [ContractErrorCode.SubscriptionNotActive]: "Other",
+  [ContractErrorCode.TemplateNotFound]: "Other",
 };
 
 const LEGACY_CATEGORY_FAMILY: Readonly<Record<ErrorRegistryEntry["category"], ContractErrorFamily>> = {
@@ -363,7 +368,13 @@ function describeCode(code: number): string {
 export function createContractError(code: number, message?: string): TypedVaultError {
   const family = contractErrorFamily(code);
   const legacy = ERROR_REGISTRY[code as VaultErrorCode];
-  const description = message ?? legacy?.description ?? describeCode(code);
+  const onChainName = (ContractErrorCode as Record<number, string>)[code];
+  // The two code spaces overlap (600 is WhitelistEntryExpired on-chain but
+  // TransferFailed in the legacy enum). The on-chain meaning picks the family,
+  // so only use the legacy text when it describes the same error.
+  const legacyDescription =
+    onChainName === undefined || legacy?.name === onChainName ? legacy?.description : undefined;
+  const description = message ?? legacyDescription ?? describeCode(code);
   const ErrorClass = FAMILY_CLASS[family];
   return new ErrorClass(code, description, family);
 }

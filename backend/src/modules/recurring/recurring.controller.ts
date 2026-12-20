@@ -56,32 +56,18 @@ export function getAllRecurringController(
           }
         }
 
-        // Fetch all filtered items — pass a high limit so we can cursor-slice ourselves.
-        // MAX_PAGINATION_LIMIT is for per-request pages; internally we want the full set.
-        const result = await service.getPayments(
+        const { cursor, limit } = cursorQuery;
+        const { items: data, total, offset } = await service.getPayments(
           { contractId, status: status as RecurringStatus | undefined, proposer, recipient },
-          { offset: 0, limit: Number.MAX_SAFE_INTEGER },
+          { offset: cursor?.offset ?? 0, limit, afterId: cursor?.lastId },
         );
-        const all = result.items;
-        const total = result.total;
 
-        let startIndex = 0;
-        if (cursorQuery.cursor) {
-          const { lastId, offset: fallbackOffset } = cursorQuery.cursor;
-          const foundIdx = all.findIndex((p) => p.paymentId === lastId);
-          startIndex = foundIdx !== -1 ? foundIdx + 1 : fallbackOffset;
-        }
-
-        const endIndex = Math.min(startIndex + cursorQuery.limit, total);
-        const data = all.slice(startIndex, endIndex);
-
-        let nextCursor: string | null = null;
-        if (endIndex < total) {
-          const lastItem = data[data.length - 1];
-          if (lastItem) {
-            nextCursor = encodeCursor({ lastId: lastItem.paymentId, offset: endIndex });
-          }
-        }
+        const endIndex = offset + data.length;
+        const lastItem = data[data.length - 1];
+        const nextCursor =
+          lastItem && endIndex < total
+            ? encodeCursor({ lastId: lastItem.paymentId, offset: endIndex })
+            : null;
 
         const payload = {
           data,
@@ -223,13 +209,12 @@ export function getDueWithLookaheadController(
     const targetLedger = lastLedgerProcessed + lookaheadLedgers;
 
     try {
-      const all = await service.getDuePaymentsAtLedger(targetLedger);
       const pagination = validatePagination(request, response);
       if (!pagination) return;
-      const data = all.slice(pagination.offset, pagination.offset + pagination.limit);
+      const { items, total } = await service.getDuePaymentsPage(targetLedger, pagination);
       success(response, {
-        data,
-        total: all.length,
+        data: items,
+        total,
         offset: pagination.offset,
         limit: pagination.limit,
         lookaheadLedgers,
