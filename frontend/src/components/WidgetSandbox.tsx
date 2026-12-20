@@ -18,6 +18,18 @@ interface WidgetSandboxProps {
   onSettingsChange?: (widgetId: string, settings: Record<string, unknown>) => void;
 }
 
+const INBOUND_WIDGET_MESSAGE_TYPES = new Set<WidgetMessage['type']>([
+  'init',
+  'config',
+  'data',
+  'action',
+  'error',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * WidgetSandbox component
  * Renders a third-party widget in a secure iframe with a postMessage bridge.
@@ -40,8 +52,12 @@ const WidgetSandbox: React.FC<WidgetSandboxProps> = ({ widget, onLoad, onError, 
   const handleMessage = useCallback(async (event: MessageEvent) => {
     // Basic security check: ensure message is from our iframe
     if (event.source !== iframeRef.current?.contentWindow) return;
+    if (event.origin !== 'null' && event.origin !== window.location.origin) return;
 
-    const message: WidgetMessage = event.data;
+    if (!isRecord(event.data)) return;
+    const message = event.data as unknown as WidgetMessage;
+    if (!INBOUND_WIDGET_MESSAGE_TYPES.has(message.type)) return;
+    if (!isRecord(message.payload)) return;
     if (message.widgetId !== widget.id) return;
 
     const respond = (payload: unknown, type: WidgetMessage['type'] = 'response') => {
@@ -158,6 +174,23 @@ const WidgetSandbox: React.FC<WidgetSandboxProps> = ({ widget, onLoad, onError, 
           window.confirm(`"${widget.metadata.name}" is requesting the "${permission}" permission. Allow it?`)
         );
         respond(granted);
+        break;
+      }
+
+      case 'signTransaction':
+      case 'sign': {
+        if (!hasPermission(widget.permissions, 'wallet')) {
+          respond(permissionDenied('wallet'));
+          break;
+        }
+        const confirmed = window.confirm(
+          `"${widget.metadata.name}" is requesting to sign a transaction. Review and approve it?`
+        );
+        if (!confirmed) {
+          respond({ success: false, error: 'confirmation_declined' });
+          break;
+        }
+        respond({ success: false, error: 'signing_not_exposed' });
         break;
       }
     }
