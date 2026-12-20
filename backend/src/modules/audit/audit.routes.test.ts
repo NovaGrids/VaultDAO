@@ -28,7 +28,7 @@ function makeEntries(count: number): AuditEntry[] {
 
 function makeApp(service: AuditService) {
   const app = express();
-  app.use("/audit", createAuditRouter(RPC_URL, undefined, service));
+  app.use("/audit", createAuditRouter(RPC_URL, (_req, _res, next) => next(), service));
   return app;
 }
 

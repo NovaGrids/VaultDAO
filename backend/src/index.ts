@@ -30,6 +30,8 @@ logStartupConfig(env);
 const logger = createLogger("vaultdao-backend");
 const realtimeServer = new RealtimeServer({
   maxSubscriptionsPerClient: env.wsMaxSubscriptionsPerClient,
+  apiKey: env.apiKey,
+  nodeEnv: env.nodeEnv,
   onConnected: (connectionId) => {
     logger.info("realtime connection opened", { connectionId });
   },

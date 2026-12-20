@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import type { IncomingMessage, Server } from "node:http";
+import { isValidKey } from "../../shared/http/auth.js";
 import { createLogger } from "../../shared/logging/logger.js";
 import {
   createRealtimeTopic,
@@ -42,6 +43,8 @@ export class RealtimeServer {
   );
   private readonly hooks: RealtimeConnectionLifecycleHooks;
   private readonly maxSubscriptionsPerClient: number;
+  private readonly apiKey: string | undefined;
+  private readonly isProduction: boolean;
   private wss: WebSocketServer | null = null;
   private onQueryTokenDeprecated?: (info: {
     connectionId: string;
@@ -51,9 +54,16 @@ export class RealtimeServer {
   private started = false;
 
   constructor(options: RealtimeServerOptions = {}) {
-    const { maxSubscriptionsPerClient = 100, ...hooks } = options;
+    const {
+      maxSubscriptionsPerClient = 100,
+      apiKey,
+      nodeEnv = process.env["NODE_ENV"],
+      ...hooks
+    } = options;
     this.hooks = hooks;
     this.maxSubscriptionsPerClient = maxSubscriptionsPerClient;
+    this.apiKey = apiKey;
+    this.isProduction = nodeEnv === "production";
   }
 
   // ---------------------------------------------------------------------------
@@ -70,6 +80,12 @@ export class RealtimeServer {
     if (this.started) {
       logger.warn("realtime server already started");
       return;
+    }
+
+    if (!this.apiKey && this.isProduction) {
+      logger.error(
+        "no API key configured in production; all realtime connections will be rejected",
+      );
     }
 
     this.wss = new WebSocketServer({ server });
@@ -106,13 +122,18 @@ export class RealtimeServer {
   // Connection handling
   // ---------------------------------------------------------------------------
 
+  private isAuthorized(token: string | null): boolean {
+    // Fail closed in production; unauthenticated access is for dev/test only.
+    if (!this.apiKey) return !this.isProduction;
+    return token !== null && isValidKey(token, this.apiKey);
+  }
+
   private handleConnection(ws: WebSocket, req: IncomingMessage): void {
     // Auth via ?token= query param
     const url = new URL(req.url ?? "/", "http://localhost");
     const token = url.searchParams.get("token");
-    const apiKey = process.env["API_KEY"];
 
-    if (apiKey && token !== apiKey) {
+    if (!this.isAuthorized(token)) {
       ws.close(4401, "Unauthorized");
       logger.warn("rejected unauthenticated realtime connection");
       return;
