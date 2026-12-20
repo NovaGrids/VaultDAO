@@ -335,3 +335,172 @@ export function getLastDigestSentAt(): string | null {
     return null;
   }
 }
+
+// ---- Tests ----
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  isInDoNotDisturbWindow,
+  loadNotificationPreferences,
+  saveNotificationPreferences,
+  DEFAULT_PREFERENCES,
+  DEFAULT_EVENT_PRIORITIES,
+  type DoNotDisturbConfig,
+  type NotificationPreferences,
+} from './notifications';
+
+const STORAGE_KEY = 'vaultdao_notification_preferences';
+
+/** Build a Date at explicit local hours/minutes (timezone-independent). */
+function localDate(hours: number, minutes: number): Date {
+  return new Date(2024, 0, 15, hours, minutes, 0, 0);
+}
+
+describe('isInDoNotDisturbWindow', () => {
+  it('returns false when DND is disabled', () => {
+    const dnd: DoNotDisturbConfig = { enabled: false, start: '22:00', end: '08:00' };
+    expect(isInDoNotDisturbWindow(dnd, localDate(23, 0))).toBe(false);
+    expect(isInDoNotDisturbWindow(dnd, localDate(3, 0))).toBe(false);
+  });
+
+  it('handles same-day windows', () => {
+    const dnd: DoNotDisturbConfig = { enabled: true, start: '09:00', end: '17:00' };
+    expect(isInDoNotDisturbWindow(dnd, localDate(8, 59))).toBe(false);
+    expect(isInDoNotDisturbWindow(dnd, localDate(9, 0))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(12, 30))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(16, 59))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(17, 0))).toBe(false);
+  });
+
+  it('handles windows that cross midnight', () => {
+    const dnd: DoNotDisturbConfig = { enabled: true, start: '22:00', end: '08:00' };
+    expect(isInDoNotDisturbWindow(dnd, localDate(21, 59))).toBe(false);
+    expect(isInDoNotDisturbWindow(dnd, localDate(22, 0))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(23, 59))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(0, 0))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(7, 59))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(8, 0))).toBe(false);
+    expect(isInDoNotDisturbWindow(dnd, localDate(12, 0))).toBe(false);
+  });
+
+  it('treats start === end as an empty window', () => {
+    const dnd: DoNotDisturbConfig = { enabled: true, start: '10:00', end: '10:00' };
+    expect(isInDoNotDisturbWindow(dnd, localDate(10, 0))).toBe(false);
+    expect(isInDoNotDisturbWindow(dnd, localDate(9, 59))).toBe(false);
+  });
+
+  it('returns false for invalid HH:mm strings', () => {
+    const invalid: DoNotDisturbConfig[] = [
+      { enabled: true, start: '25:00', end: '08:00' },
+      { enabled: true, start: '22:60', end: '08:00' },
+      { enabled: true, start: 'not-a-time', end: '08:00' },
+      { enabled: true, start: '22:00', end: '' },
+      { enabled: true, start: '22:00', end: '8' },
+    ];
+    for (const dnd of invalid) {
+      expect(isInDoNotDisturbWindow(dnd, localDate(23, 0))).toBe(false);
+    }
+  });
+
+  it('uses local time of the provided Date (timezone handling)', () => {
+    const dnd: DoNotDisturbConfig = { enabled: true, start: '22:00', end: '08:00' };
+    // Constructed with local hours/minutes, so result is independent of TZ.
+    expect(isInDoNotDisturbWindow(dnd, localDate(23, 30))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(6, 30))).toBe(true);
+    expect(isInDoNotDisturbWindow(dnd, localDate(14, 0))).toBe(false);
+  });
+
+  it('uses the current time when `now` is omitted', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(localDate(23, 0));
+      const dnd: DoNotDisturbConfig = { enabled: true, start: '22:00', end: '08:00' };
+      expect(isInDoNotDisturbWindow(dnd)).toBe(true);
+      vi.setSystemTime(localDate(12, 0));
+      expect(isInDoNotDisturbWindow(dnd)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('loadNotificationPreferences / saveNotificationPreferences', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('falls back to DEFAULT_PREFERENCES when storage is empty', () => {
+    const prefs = loadNotificationPreferences();
+    expect(prefs).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it('falls back to DEFAULT_PREFERENCES on invalid JSON', () => {
+    localStorage.setItem(STORAGE_KEY, '{not valid json');
+    const prefs = loadNotificationPreferences();
+    expect(prefs).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it('falls back to DEFAULT_PREFERENCES on structurally corrupt values', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify('a string'));
+    expect(loadNotificationPreferences()).toEqual(DEFAULT_PREFERENCES);
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(null));
+    expect(loadNotificationPreferences()).toEqual(DEFAULT_PREFERENCES);
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(42));
+    expect(loadNotificationPreferences()).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it('ignores unknown keys and invalid field values', () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        events: { new_proposal: false, unknown_event: true, proposal_approved: 'yes' },
+        methods: { toast: false, unknown_method: true, email: 'nope' },
+        frequency: 'hourly',
+        dnd: { enabled: 'yes', start: 123, end: '07:30' },
+        priorities: { new_proposal: 'urgent', audit_error: 'critical', bogus: 'high' },
+      })
+    );
+    const prefs = loadNotificationPreferences();
+    expect(prefs.events).toEqual({ new_proposal: false });
+    expect(prefs.methods).toEqual({ toast: false, browser: false, email: false });
+    expect(prefs.frequency).toBe(DEFAULT_PREFERENCES.frequency);
+    expect(prefs.dnd).toEqual({ enabled: false, start: '22:00', end: '07:30' });
+    expect(prefs.priorities.new_proposal).toBe(DEFAULT_EVENT_PRIORITIES.new_proposal);
+    expect(prefs.priorities.audit_error).toBe('critical');
+  });
+
+  it('round-trips preferences through save and load', () => {
+    const prefs: NotificationPreferences = {
+      events: { new_proposal: false, audit_error: true },
+      methods: { toast: true, browser: true, email: false },
+      frequency: 'daily',
+      dnd: { enabled: true, start: '23:00', end: '06:30' },
+      priorities: { ...DEFAULT_EVENT_PRIORITIES, new_proposal: 'low' },
+    };
+    saveNotificationPreferences(prefs);
+    expect(loadNotificationPreferences()).toEqual(prefs);
+  });
+
+  it('swallows localStorage errors when saving', () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    expect(() => saveNotificationPreferences(DEFAULT_PREFERENCES)).not.toThrow();
+    spy.mockRestore();
+  });
+
+  it('falls back to defaults when reading throws', () => {
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    expect(loadNotificationPreferences()).toEqual(DEFAULT_PREFERENCES);
+    spy.mockRestore();
+  });
+});
