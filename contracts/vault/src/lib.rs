@@ -505,10 +505,8 @@ mod test_insurance_claim_quorum;
 mod test_merge;
 #[cfg(test)]
 mod test_notification_index_cap;
-// mod test_rejection_slashing;  // unparseable upstream; re-enable once repaired
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// mod test_rejection_slashing;
-// mod test_rejection_slashing; // file is corrupted on main (unbalanced delimiters), re-enable after repair
+#[cfg(test)]
+mod test_rejection_slashing;
 #[cfg(test)]
 mod test_staking_slashing;
 #[cfg(test)]
@@ -561,15 +559,14 @@ mod test_update_config_signers;
 mod test_var_templates;
 #[cfg(test)]
 mod test_vault_template;
-// #[cfg(test)]
-// mod test_voting_deadline;  // unparseable upstream; re-enable once repaired
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// #[cfg(test)]
-// mod test_voting_deadline;
 #[cfg(test)]
-// mod test_voting_deadline; // file is corrupted on main (unbalanced delimiters), re-enable after repair
+mod test_voting_deadline;
 #[cfg(test)]
 mod test_whitelist_proposal;
+#[cfg(test)]
+mod test_governance_config_e2e;
+#[cfg(test)]
+mod test_storage_entry_count;
 
 // ---------------------------------------------------------------------------
 // Property-based invariant suites (proptest)
@@ -679,13 +676,8 @@ mod test_reentrancy;
 mod test_regressions;
 #[cfg(test)]
 mod test_remove_signer_privileges;
-// #[cfg(test)]
-// mod test_retry;  // unparseable upstream; re-enable once repaired
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// #[cfg(test)]
-// mod test_retry;
 #[cfg(test)]
-// mod test_retry; // file is corrupted on main (unbalanced delimiters), re-enable after repair
+mod test_retry;
 #[cfg(test)]
 mod test_staking;
 #[cfg(test)]
