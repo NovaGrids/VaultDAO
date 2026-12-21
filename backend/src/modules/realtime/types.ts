@@ -34,6 +34,12 @@ export interface RealtimeServerOptions extends RealtimeConnectionLifecycleHooks 
    * Default: 100.
    */
   maxSubscriptionsPerClient?: number;
+  /**
+   * Largest inbound WebSocket message, in bytes. Larger frames are rejected by
+   * `ws` and the connection is closed with code 1009 (Message Too Big).
+   * Default: 64 KiB.
+   */
+  maxPayloadBytes?: number;
   /** API key clients must present, as resolved by `loadEnv()`. */
   apiKey?: string;
   /**
