@@ -99,6 +99,9 @@
     "vitest": "^4.1.1",
     "ws": "^8.19.0"
   },
+  "overrides": {
+    "@fastify/busboy": "^3.2.7"
+  },
   "size-limit": [
     {
       "name": "main.js",
