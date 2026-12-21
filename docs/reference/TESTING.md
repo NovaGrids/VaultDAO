@@ -276,6 +276,16 @@ Rules:
 - A test that compiles but fails is marked `#[ignore = "quarantined: <reason> (docs/reference/TESTING.md)"]`. Run them with `cargo test -- --ignored`.
 - Tests for features that are no longer in the contract are deleted, not kept around.
 
+#### Declaring modules in `lib.rs`
+
+The long block of `// mod test_*;` lines that used to sit near the top of `lib.rs` has been removed. It had drifted badly: several modules were commented out there *and* declared further down, and the conflicting comments made it impossible to tell which modules were actually disabled.
+
+The convention now is:
+
+- A module that is compiled is declared exactly once, under `#[cfg(test)]`, in the `#[cfg(test)] mod ...` block of `lib.rs`. No commented-out duplicate.
+- A module that is genuinely disabled (quarantined or awaiting repair) gets **one** comment line in that block pointing here, e.g. `// mod test_foo; // disabled — see docs/reference/TESTING.md`. Do not leave a second, contradictory comment elsewhere in the file.
+- `scripts/check_test_modules.sh` enforces that every `src/test*.rs` file is either declared or quarantined, and that every `mod test*;` declaration is guarded by a `cfg` attribute that includes `test`.
+
 #### Orphaned test files (audit)
 
 Files that existed under `src/` without a `mod` declaration, and what happened to each:
@@ -348,6 +358,7 @@ Do not compile against the current contract API. Fix, move back to `src/`, decla
 - [x] `test_insurance_premium.rs`: ported to the current `InsuranceConfig` and insurance client methods; obsolete cases deleted (see below)
 - [x] `test_insurance_self_claim.rs`: ported to the current `InsuranceClaim` fields and `submit_insurance_claim`; includes a proposer-cannot-claim-own-proposal case; obsolete cases deleted (see below)
 - [x] `test_multitoken_swap.rs`: 26 compile errors; propose_token_swap is now propose_swap; swap types changed
+- [ ] `test_proposal_expiration.rs`: delimiters repaired (#2270) and boundary-expiry / post-expiry-vote / expired-execute cases added; 17 compile errors remain against the current API (`get_spending_reservation` and `set_proposal_expiry_ledgers` no longer exist, `vote` takes `VoteChoice`, `Events::all`)
 - [ ] `test_proposal_amendment.rs`: 10 compile errors; amend_proposal takes an extra argument (5 to 6)
 - [x] `test_recovery_security_1702.rs`: 45 compile errors; uses types that are not imported or no longer exist (39 unresolved names)
 - [x] `test_staking_slash_appeals_window.rs`: 13 compile errors; staking types changed; helper constructors removed
@@ -383,7 +394,6 @@ These tested entry points or fields that do not exist anywhere in the contract (
 
 137 tests compile but fail against the current contract and are `#[ignore]`d. Most are fixtures written before the minimum threshold became 2 (#1523). Fix a module, remove its `#[ignore]` attributes, then tick the box.
 
-- [ ] `test_proposal_expiration.rs` (13): 13 × unwrap on HostError(Value, InvalidInput) against the current contract
 - [ ] `test.rs` (12): 8 × assertion does not hold against the current contract; 2 × fails with VaultError::DuplicateProposal against the current contract; 1 × unknown; 1 × flow approves once; needs a second approval now that threshold is at least 2 (ProposalNotApproved)
 - [ ] `test_circular_dependency.rs` (9): 9 × unwrap on HostError(Value, InvalidInput) against the current contract
 - [ ] `test_cold_signature_replay.rs` (9): 7 × unwrap on HostError(Value, InvalidInput) against the current contract; 2 × fixture initialises with threshold 1; minimum is 2 since #1523

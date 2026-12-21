@@ -587,6 +587,34 @@ mod tests {
 
     #[test]
     fn test_auto_expire_proposals_scans_due_prefix_and_refunds() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, admin, signer1, _signer2, _contract_id) = setup_vault(&env);
+
+        let token_admin = Address::generate(&env);
+        let token = env
+            .register_stellar_asset_contract_v2(token_admin)
+            .address();
+        StellarAssetClient::new(&env, &token).mint(&admin, &1_000_000);
+        let recipient = Address::generate(&env);
+
+        env.ledger().with_mut(|l| {
+            l.sequence_number = 100;
+        });
+        let pid = propose_transfer(&env, &client, &signer1, &recipient, &token);
+
+        // Advance past expiry and auto-expire.
+        env.ledger().with_mut(|l| {
+            l.sequence_number = 100_000;
+        });
+        let expired_count = client.auto_expire_proposals(&admin, &10);
+        assert!(expired_count > 0);
+
+        let proposal = client.get_proposal(&pid);
+        assert_eq!(proposal.status, ProposalStatus::Expired);
+    }
+
+    #[test]
     fn test_auto_expire_scan_cost_proportional_to_pending() {
         let env = Env::default();
         env.mock_all_auths();
@@ -631,6 +659,17 @@ mod tests {
 
     #[test]
     fn test_auto_expire_proposals_prunes_tags() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, admin, signer1, _signer2, _contract_id) = setup_vault(&env);
+
+        let token_admin = Address::generate(&env);
+        let token = env
+            .register_stellar_asset_contract_v2(token_admin)
+            .address();
+        StellarAssetClient::new(&env, &token).mint(&admin, &1_000_000);
+        let recipient = Address::generate(&env);
+
         // Create many proposals that will be settled (executed) so they are not Pending.
         env.ledger().with_mut(|l| {
             l.sequence_number = 100;
@@ -726,22 +765,6 @@ mod tests {
         env.ledger().with_mut(|l| {
             l.sequence_number = 100;
         });
-        let pid = propose_transfer(&env, &client, &signer1, &recipient, &token);
-
-        // Tag the proposal so it is indexed.
-        let tag = Symbol::new(&env, "ops");
-        client.tag_proposal(&signer1, &pid, &tag);
-
-        // Advance past expiry and auto-expire.
-        env.ledger().with_mut(|l| {
-            l.sequence_number = 100_000;
-        });
-        let expired_count = client.auto_expire_proposals(&admin, &10);
-        assert!(expired_count > 0);
-
-        // The tag index should no longer reference the expired proposal.
-        let tagged = client.get_proposals_by_tag(&tag);
-        assert!(!tagged.contains(&pid));
 
         let mut tags = Vec::new(&env);
         tags.push_back(Symbol::new(&env, "tag_a"));
@@ -990,5 +1013,24 @@ mod tests {
             }
         }
         assert!(found, "expected a proposal_expired event to be emitted");
+    }
+
+    #[test]
+    fn test_execute_expired_proposal_is_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (client, _admin, signer1, _signer2, _token, proposal_id) =
+            setup_expiring_proposal(&env, 100);
+
+        // Move strictly past `expires_at` (100 + 100 = 200).
+        env.ledger().with_mut(|l| {
+            l.sequence_number = 201;
+        });
+
+        let result = client.try_execute_proposal(&signer1, &proposal_id);
+        assert!(result.is_err());
+
+        let proposal = client.get_proposal(&proposal_id);
+        assert_eq!(proposal.status, ProposalStatus::Expired);
     }
 }
