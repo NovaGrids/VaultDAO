@@ -6,17 +6,13 @@
 
 #![cfg(test)]
 
-use soroban_sdk::{
-    testutils::{Address as _, Ledger},
-    Address, Env, Vec,
-};
+use soroban_sdk::{testutils::Address as _, Address, Env, Vec};
 
 use crate::{
-    config::{Config, ConfigChange, ConfigChangeType},
+    config::{ConfigChange, ConfigChangeType},
     errors::Error,
-    storage::DataKey,
-    types::{Proposal, ProposalStatus, ProposalType, VaultState},
-    VaultContract, VaultContractClient,
+    types::ProposalStatus,
+    VaultDAO, VaultDAOClient,
 };
 
 /// Helper: set up a vault with `signers` signers, the given threshold and quorum.
@@ -25,9 +21,9 @@ fn setup_vault(
     signers: &Vec<Address>,
     threshold: u32,
     quorum: u32,
-) -> (Address, VaultContractClient<'_>) {
-    let contract_id = env.register_contract(None, VaultContract);
-    let client = VaultContractClient::new(env, &contract_id);
+) -> (Address, VaultDAOClient<'_>) {
+    let contract_id = env.register_contract(None, VaultDAO);
+    let client = VaultDAOClient::new(env, &contract_id);
 
     let admin = signers.get(0).unwrap();
     client.initialize(&admin, signers, &threshold, &quorum);
@@ -35,25 +31,10 @@ fn setup_vault(
     (contract_id, client)
 }
 
-/// Helper: build a simple transfer proposal.
-fn make_transfer_proposal(env: &Env, recipient: &Address, amount: i128) -> Proposal {
-    Proposal {
-        id: 0,
-        proposal_type: ProposalType::Transfer {
-            recipient: recipient.clone(),
-            amount,
-        },
-        proposer: recipient.clone(),
-        status: ProposalStatus::Pending,
-        approvals: Vec::new(env),
-        created_at: env.ledger().timestamp(),
-    }
-}
-
 /// Helper: propose, approve (with all signers), and execute a config change.
 fn execute_config_change(
     env: &Env,
-    client: &VaultContractClient<'_>,
+    client: &VaultDAOClient<'_>,
     signers: &Vec<Address>,
     change: ConfigChange,
 ) {
@@ -101,7 +82,6 @@ fn test_threshold_change_gates_subsequent_proposal() {
     let amount: i128 = 100;
 
     // --- Phase 1: proposal is rejected under the OLD (high) threshold. ---
-    let proposal = make_transfer_proposal(&env, &recipient, amount);
     let proposal_id = client.propose_transfer(&signers.get(0).unwrap(), &recipient, &amount);
 
     // Only two of three signers approve; under threshold=3 this is insufficient.
@@ -133,9 +113,6 @@ fn test_threshold_change_gates_subsequent_proposal() {
 
     let stored2 = client.get_proposal(&proposal_id2);
     assert_eq!(stored2.status, ProposalStatus::Executed);
-
-    // Silence unused-variable warning for the helper-built proposal.
-    let _ = proposal;
 }
 
 #[test]

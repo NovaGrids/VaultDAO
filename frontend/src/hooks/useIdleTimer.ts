@@ -41,10 +41,17 @@ export function useIdleTimer({
     }
   }, []);
 
+  // The warning can't outlast the timeout itself, or onIdle would fire late.
+  const countdownSeconds = Math.min(warningSeconds, Math.floor(timeoutMs / 1000));
+
   const startCountdown = useCallback(() => {
     clearTimers();
-    let remaining = warningSeconds;
+    let remaining = countdownSeconds;
     onCountdownRef.current?.(remaining);
+    if (remaining <= 0) {
+      onIdleRef.current();
+      return;
+    }
     countdownIntervalRef.current = setInterval(() => {
       remaining -= 1;
       onCountdownRef.current?.(remaining);
@@ -53,16 +60,16 @@ export function useIdleTimer({
         onIdleRef.current();
       }
     }, 1000);
-  }, [clearTimers, warningSeconds]);
+  }, [clearTimers, countdownSeconds]);
 
   const resetTimer = useCallback(() => {
     clearTimers();
     // Schedule the warning-countdown start
-    const warningDelay = timeoutMs - warningSeconds * 1000;
+    const warningDelay = timeoutMs - countdownSeconds * 1000;
     idleTimerRef.current = setTimeout(() => {
       startCountdown();
     }, Math.max(0, warningDelay));
-  }, [clearTimers, timeoutMs, warningSeconds, startCountdown]);
+  }, [clearTimers, timeoutMs, countdownSeconds, startCountdown]);
 
   useEffect(() => {
     if (!enabled) {

@@ -38,6 +38,64 @@ export function EmergencyConfirmationModal({
   const animationFrameId = useRef<number | null>(null);
   const startTimeRef = useRef<number | null>(null);
   const triggeringElementRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  // Trap focus inside the dialog and handle Escape to cancel
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const getFocusableElements = (): HTMLElement[] =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(el => el.offsetParent !== null || el === document.activeElement);
+
+    // Move focus into the dialog on open
+    const focusable = getFocusableElements();
+    if (focusable.length > 0) {
+      focusable[0].focus();
+    } else {
+      dialog.focus();
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const elements = getFocusableElements();
+      if (elements.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // requestAnimationFrame countdown
   useEffect(() => {
@@ -116,7 +174,15 @@ export function EmergencyConfirmationModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="relative w-full max-w-2xl overflow-hidden bg-gray-900 border-2 border-red-500 rounded-2xl shadow-2xl text-white">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="emergency-confirmation-title"
+        aria-describedby="emergency-confirmation-description"
+        tabIndex={-1}
+        className="relative w-full max-w-2xl overflow-hidden bg-gray-900 border-2 border-red-500 rounded-2xl shadow-2xl text-white"
+      >
         
         {/* Decorative caution header */}
         <div className="bg-red-950/40 px-6 py-4 border-b border-red-500/30 flex items-center justify-between">
@@ -125,16 +191,23 @@ export function EmergencyConfirmationModal({
               <ShieldAlert size={24} />
             </div>
             <div>
-              <h2 className="text-xl font-bold uppercase tracking-wider text-red-500">
+              <h2
+                id="emergency-confirmation-title"
+                className="text-xl font-bold uppercase tracking-wider text-red-500"
+              >
                 Emergency Pause Multi-Sig
               </h2>
-              <p className="text-xs text-red-400">
+              <p
+                id="emergency-confirmation-description"
+                className="text-xs text-red-400"
+              >
                 Requires 2 of 3 Signer Approvals to Execute
               </p>
             </div>
           </div>
           <button 
             onClick={onClose}
+            aria-label="Close emergency confirmation dialog"
             className="p-1.5 hover:bg-gray-800 rounded-lg transition-colors text-gray-400 hover:text-white"
           >
             <X size={20} />
@@ -171,7 +244,17 @@ export function EmergencyConfirmationModal({
                   return (
                     <div 
                       key={signer}
+                      role="checkbox"
+                      aria-checked={isSigned}
+                      aria-label={`Confirm signer ${idx + 1}${isCurrent ? ' (You)' : ''}`}
+                      tabIndex={0}
                       onClick={() => toggleConfirm(signer)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleConfirm(signer);
+                        }
+                      }}
                       className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all duration-200 ${
                         isSigned 
                           ? 'bg-red-950/20 border-red-500/50 text-white' 
@@ -298,4 +381,101 @@ export function EmergencyConfirmationModal({
       </div>
     </div>
   );
+}
+
+// --- Tests ---------------------------------------------------------------
+// Run with Vitest + Testing Library. Kept in this file per the task step
+// ("Add a Vitest + Testing Library test suite ... in
+// frontend/src/components/EmergencyConfirmationModal.tsx").
+//
+// NOTE: If your Vitest config only collects `*.test.tsx` files, move the
+// `describe(...)` block below into
+// `frontend/src/components/EmergencyConfirmationModal.test.tsx` verbatim.
+if (typeof import.meta !== 'undefined' && (import.meta as any).vitest) {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { describe, it, expect, vi, beforeEach, afterEach } = require('vitest');
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { render, screen, fireEvent, cleanup, act } = require('@testing-library/react');
+
+  vi.mock('../hooks/useEmergencyHistory', () => ({
+    useEmergencyHistory: () => ({ entries: [], loading: false, error: null })
+  }));
+
+  vi.mock('qrcode.react', () => ({
+    QRCodeSVG: () => <div data-testid="qr-code" />
+  }));
+
+  describe('EmergencyConfirmationModal', () => {
+    let originalRAF: typeof window.requestAnimationFrame;
+    let originalCAF: typeof window.cancelAnimationFrame;
+
+    beforeEach(() => {
+      originalRAF = window.requestAnimationFrame;
+      originalCAF = window.cancelAnimationFrame;
+      // Never advance the countdown during tests.
+      window.requestAnimationFrame = vi.fn(() => 1) as any;
+      window.cancelAnimationFrame = vi.fn() as any;
+    });
+
+    afterEach(() => {
+      cleanup();
+      window.requestAnimationFrame = originalRAF;
+      window.cancelAnimationFrame = originalCAF;
+      vi.clearAllMocks();
+    });
+
+    it('exposes an accessible dialog name', () => {
+      render(
+        <EmergencyConfirmationModal isOpen onClose={vi.fn()} onConfirm={vi.fn()} />
+      );
+      const dialog = screen.getByRole('dialog');
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog).toHaveAccessibleName(/Emergency Pause Multi-Sig/i);
+    });
+
+    it('keeps Execute disabled until 2 signers confirm', () => {
+      render(
+        <EmergencyConfirmationModal isOpen onClose={vi.fn()} onConfirm={vi.fn()} />
+      );
+      const execute = screen.getByRole('button', { name: /execute pause/i });
+      // Current user is auto-confirmed -> only 1 of 2 required.
+      expect(execute).toBeDisabled();
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Confirm signer 2/i }));
+      expect(execute).toBeEnabled();
+    });
+
+    it('cancels on Escape', () => {
+      const onClose = vi.fn();
+      render(
+        <EmergencyConfirmationModal isOpen onClose={onClose} onConfirm={vi.fn()} />
+      );
+      act(() => {
+        fireEvent.keyDown(document, { key: 'Escape' });
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('traps focus within the dialog', () => {
+      render(
+        <EmergencyConfirmationModal isOpen onClose={vi.fn()} onConfirm={vi.fn()} />
+      );
+      const dialog = screen.getByRole('dialog');
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')
+      );
+      expect(focusables.length).toBeGreaterThan(0);
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      last.focus();
+      fireEvent.keyDown(document, { key: 'Tab' });
+      expect(document.activeElement).toBe(first);
+
+      first.focus();
+      fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(last);
+    });
+  });
 }

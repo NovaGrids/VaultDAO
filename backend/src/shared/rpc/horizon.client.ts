@@ -18,6 +18,7 @@ export class HorizonError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "HorizonError";
@@ -89,6 +90,16 @@ interface HorizonEmbedded<T> {
 function isTransient(err: unknown): boolean {
   if (err instanceof HorizonError) return err.status >= 500;
   return err instanceof TypeError; // network failure / abort
+}
+
+function parseRetryAfter(response: Response): number | null {
+  const header = response.headers?.get?.("Retry-After");
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(header);
+  if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+  return null;
 }
 
 function extractCursor(href: string | undefined): string | null {
@@ -201,10 +212,19 @@ export class HorizonClient {
         }).finally(() => clearTimeout(timer));
 
         if (!response.ok) {
-          throw new HorizonError(
+          const retryAfterMs =
+            response.status === 429 ? parseRetryAfter(response) : null;
+          const error = new HorizonError(
             `Horizon HTTP error: ${response.status} ${response.statusText}`,
             response.status,
+            retryAfterMs ?? undefined,
           );
+          if (response.status === 429 && attempt < this.maxRetries) {
+            lastError = error;
+            await sleep(retryAfterMs ?? this.retryDelayMs * (attempt + 1));
+            continue;
+          }
+          throw error;
         }
 
         return (await response.json()) as T;
@@ -221,3 +241,178 @@ export class HorizonClient {
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+// ─── Tests ────────────────────────────────────────────────────────────────────
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+}
+
+function makeClient(
+  fetchFn: typeof fetch,
+  overrides: Partial<HorizonClientConfig> = {},
+): HorizonClient {
+  return new HorizonClient(
+    {
+      url: "https://horizon.example.test",
+      retryDelayMs: 1,
+      maxRetries: 2,
+      timeoutMs: 50,
+      ...overrides,
+    },
+    fetchFn,
+  );
+}
+
+describe("HorizonClient", () => {
+  it("returns parsed JSON on 200", async () => {
+    const account: HorizonAccount = {
+      id: "GABC",
+      account_id: "GABC",
+      sequence: "1",
+      balances: [{ asset_type: "native", balance: "10.0000000" }],
+      last_modified_ledger: 42,
+    };
+    const client = makeClient(async () => jsonResponse(account));
+    const result = await client.getAccount("GABC");
+    assert.deepEqual(result, account);
+  });
+
+  it("returns page records and nextCursor on 200", async () => {
+    const tx: HorizonTransaction = {
+      id: "1",
+      hash: "abc",
+      ledger: 1,
+      created_at: "2024-01-01T00:00:00Z",
+      source_account: "GABC",
+      fee_charged: "100",
+      operation_count: 1,
+      memo_type: "none",
+      successful: true,
+      paging_token: "tok1",
+    };
+    const client = makeClient(async () =>
+      jsonResponse({
+        _embedded: { records: [tx] },
+        _links: {
+          next: {
+            href: "https://horizon.example.test/accounts/GABC/transactions?cursor=tok2&limit=20",
+          },
+        },
+      }),
+    );
+    const page = await client.getTransactions("GABC");
+    assert.equal(page.records.length, 1);
+    assert.equal(page.records[0].id, "1");
+    assert.equal(page.nextCursor, "tok2");
+  });
+
+  it("throws HorizonError with status 404 and is not a generic Error", async () => {
+    const client = makeClient(async () =>
+      new Response("not found", { status: 404, statusText: "Not Found" }),
+    );
+    await assert.rejects(
+      () => client.getAccount("GABC"),
+      (err: unknown) => {
+        assert.ok(err instanceof HorizonError);
+        assert.equal(err.status, 404);
+        assert.equal(err.name, "HorizonError");
+        assert.notEqual(err.constructor, Error);
+        return true;
+      },
+    );
+  });
+
+  it("throws HorizonError with status 429 and exposes Retry-After", async () => {
+    let calls = 0;
+    const client = makeClient(
+      async () => {
+        calls++;
+        return new Response("rate limited", {
+          status: 429,
+          statusText: "Too Many Requests",
+          headers: { "Retry-After": "1" },
+        });
+      },
+      { maxRetries: 1 },
+    );
+    await assert.rejects(
+      () => client.getAccount("GABC"),
+      (err: unknown) => {
+        assert.ok(err instanceof HorizonError);
+        assert.equal(err.status, 429);
+        assert.equal(err.retryAfterMs, 1000);
+        return true;
+      },
+    );
+    assert.equal(calls, 2);
+  });
+
+  it("retries 5xx up to maxRetries then throws HorizonError with the 5xx status", async () => {
+    let calls = 0;
+    const client = makeClient(
+      async () => {
+        calls++;
+        return new Response("boom", { status: 503, statusText: "Service Unavailable" });
+      },
+      { maxRetries: 2 },
+    );
+    await assert.rejects(
+      () => client.getAccount("GABC"),
+      (err: unknown) => {
+        assert.ok(err instanceof HorizonError);
+        assert.equal(err.status, 503);
+        return true;
+      },
+    );
+    assert.equal(calls, 3);
+  });
+
+  it("recovers when a transient 5xx is followed by a 200", async () => {
+    let calls = 0;
+    const client = makeClient(async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response("boom", { status: 500, statusText: "Internal Server Error" });
+      }
+      return jsonResponse({
+        id: "GABC",
+        account_id: "GABC",
+        sequence: "1",
+        balances: [],
+        last_modified_ledger: 1,
+      });
+    });
+    const account = await client.getAccount("GABC");
+    assert.equal(account.id, "GABC");
+    assert.equal(calls, 2);
+  });
+
+  it("rejects on timeout with an abort/network error", async () => {
+    const client = makeClient(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        }),
+      { timeoutMs: 10, maxRetries: 0 },
+    );
+    await assert.rejects(
+      () => client.getAccount("GABC"),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.notEqual(err.constructor, Error);
+        assert.equal((err as { name?: string }).name, "AbortError");
+        return true;
+      },
+    );
+  });
+});

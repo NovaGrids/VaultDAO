@@ -286,3 +286,187 @@ export class WebSocketClient {
 export function createWebSocketClient(config: WebSocketConfig): WebSocketClient {
   return new WebSocketClient(config);
 }
+
+if (import.meta.vitest) {
+  const { describe, it, expect, beforeEach, afterEach, vi } = import.meta.vitest;
+
+  class MockWebSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    static instances: MockWebSocket[] = [];
+
+    url: string;
+    readyState = MockWebSocket.CONNECTING;
+    sent: string[] = [];
+    onopen: ((event: Event) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+
+    constructor(url: string) {
+      this.url = url;
+      MockWebSocket.instances.push(this);
+    }
+
+    send(data: string): void {
+      this.sent.push(data);
+    }
+
+    close(): void {
+      this.readyState = MockWebSocket.CLOSED;
+      this.onclose?.(new Event('close') as CloseEvent);
+    }
+
+    simulateOpen(): void {
+      this.readyState = MockWebSocket.OPEN;
+      this.onopen?.(new Event('open'));
+    }
+
+    simulateClose(): void {
+      this.readyState = MockWebSocket.CLOSED;
+      this.onclose?.(new Event('close') as CloseEvent);
+    }
+
+    simulateMessage(message: WebSocketMessage): void {
+      this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+    }
+  }
+
+  describe('WebSocketClient', () => {
+    const originalWebSocket = globalThis.WebSocket;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      MockWebSocket.instances = [];
+      (globalThis as unknown as { WebSocket: typeof MockWebSocket }).WebSocket = MockWebSocket;
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket = originalWebSocket;
+    });
+
+    it('applies exponential backoff with a cap of 5x the reconnect interval', () => {
+      const client = new WebSocketClient({
+        url: 'ws://test',
+        reconnectInterval: 1000,
+        maxReconnectAttempts: 10,
+      });
+
+      client.connect();
+      expect(MockWebSocket.instances).toHaveLength(1);
+
+      const expectedDelays = [1000, 2000, 3000, 4000, 5000, 5000];
+
+      for (const delay of expectedDelays) {
+        MockWebSocket.instances[MockWebSocket.instances.length - 1].simulateClose();
+        const countBefore = MockWebSocket.instances.length;
+        vi.advanceTimersByTime(delay - 1);
+        expect(MockWebSocket.instances).toHaveLength(countBefore);
+        vi.advanceTimersByTime(1);
+        expect(MockWebSocket.instances).toHaveLength(countBefore + 1);
+      }
+
+      client.disconnect();
+    });
+
+    it('stops reconnecting after maxReconnectAttempts', () => {
+      const client = new WebSocketClient({
+        url: 'ws://test',
+        reconnectInterval: 1000,
+        maxReconnectAttempts: 3,
+      });
+
+      client.connect();
+
+      for (let i = 0; i < 3; i++) {
+        MockWebSocket.instances[MockWebSocket.instances.length - 1].simulateClose();
+        vi.advanceTimersByTime(1000 * (i + 1));
+      }
+
+      expect(MockWebSocket.instances).toHaveLength(4);
+
+      MockWebSocket.instances[MockWebSocket.instances.length - 1].simulateClose();
+      vi.advanceTimersByTime(60000);
+      expect(MockWebSocket.instances).toHaveLength(4);
+
+      client.disconnect();
+    });
+
+    it('notifies status listeners and message handlers', () => {
+      const statuses: WebSocketStatus[] = [];
+      const received: unknown[] = [];
+      const client = new WebSocketClient({ url: 'ws://test' });
+
+      client.onStatusChange((s) => statuses.push(s));
+      client.on('chat', (payload) => received.push(payload));
+
+      client.connect();
+      const ws = MockWebSocket.instances[0];
+      ws.simulateOpen();
+
+      expect(statuses).toEqual(['connecting', 'connected']);
+      expect(client.isConnected()).toBe(true);
+
+      ws.simulateMessage({ type: 'chat', payload: { text: 'hi' }, timestamp: Date.now() });
+      expect(received).toEqual([{ text: 'hi' }]);
+
+      client.disconnect();
+      expect(statuses).toEqual(['connecting', 'connected', 'disconnected']);
+    });
+
+    it('clears reconnect and heartbeat timers on disconnect', () => {
+      const client = new WebSocketClient({
+        url: 'ws://test',
+        reconnectInterval: 1000,
+        heartbeatInterval: 500,
+      });
+
+      client.connect();
+      const ws = MockWebSocket.instances[0];
+      ws.simulateOpen();
+
+      vi.advanceTimersByTime(500);
+      expect(ws.sent.some((m) => JSON.parse(m).type === 'ping')).toBe(true);
+
+      ws.simulateClose();
+      client.disconnect();
+
+      const countAfterDisconnect = MockWebSocket.instances.length;
+      vi.advanceTimersByTime(60000);
+      expect(MockWebSocket.instances).toHaveLength(countAfterDisconnect);
+    });
+
+    it('delivers each incoming message exactly once across reconnect cycles', () => {
+      const received: unknown[] = [];
+      const client = new WebSocketClient({ url: 'ws://test', reconnectInterval: 1000 });
+
+      client.on('chat', (payload) => received.push(payload));
+
+      client.connect();
+      MockWebSocket.instances[0].simulateOpen();
+      MockWebSocket.instances[0].simulateMessage({
+        type: 'chat',
+        payload: 'first',
+        timestamp: Date.now(),
+      });
+
+      MockWebSocket.instances[0].simulateClose();
+      vi.advanceTimersByTime(1000);
+      expect(MockWebSocket.instances).toHaveLength(2);
+
+      MockWebSocket.instances[1].simulateOpen();
+      MockWebSocket.instances[1].simulateMessage({
+        type: 'chat',
+        payload: 'second',
+        timestamp: Date.now(),
+      });
+
+      expect(received).toEqual(['first', 'second']);
+
+      client.disconnect();
+    });
+  });
+}

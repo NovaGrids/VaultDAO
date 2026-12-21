@@ -18,6 +18,20 @@ export class AuditRpcError extends Error {
   }
 }
 
+/** Entries requested per RPC call when loading a complete trail. */
+export const AUDIT_FETCH_PAGE_SIZE = 1_000;
+
+/** Hard cap on the entries loaded into memory for a whole-trail computation. */
+export const MAX_FULL_AUDIT_ENTRIES = 100_000;
+
+/** Thrown instead of silently truncating a trail that exceeds the hard cap. */
+export class AuditTrailTooLargeError extends Error {
+  constructor(total: number, max: number) {
+    super(`Audit trail has ${total} entries, which exceeds the maximum of ${max}`);
+    this.name = "AuditTrailTooLargeError";
+  }
+}
+
 interface RpcSimulateResult {
   entries: AuditEntry[];
   total: number;
@@ -303,6 +317,32 @@ export class AuditService {
     page.hasMore = hasMore;
 
     return page;
+  }
+
+  /**
+   * Loads every audit entry, paging until the reported total is reached.
+   * Never returns a partial trail: it throws when the trail exceeds
+   * `maxEntries` or when the RPC stops returning entries early.
+   */
+  async getFullAuditTrail(
+    contractId: string,
+    maxEntries: number = MAX_FULL_AUDIT_ENTRIES,
+  ): Promise<AuditEntry[]> {
+    const entries: AuditEntry[] = [];
+    for (;;) {
+      const page = await this.getAuditTrail(contractId, entries.length, AUDIT_FETCH_PAGE_SIZE);
+      if (page.total > maxEntries) {
+        throw new AuditTrailTooLargeError(page.total, maxEntries);
+      }
+      // Advance by what was actually returned: the RPC may cap pages lower.
+      for (const entry of page.data) entries.push(entry);
+      if (entries.length >= page.total) return entries;
+      if (page.data.length === 0) {
+        throw new AuditRpcError(
+          `Audit trail incomplete: received ${entries.length} of ${page.total} entries`,
+        );
+      }
+    }
   }
 
   private buildInvocationXdr(

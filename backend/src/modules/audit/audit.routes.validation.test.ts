@@ -7,15 +7,18 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import express from "express";
+import express, { type RequestHandler } from "express";
 import request from "supertest";
 
+import { requireApiKey } from "../../shared/http/auth.js";
 import { createAuditRouter } from "./audit.routes.js";
 
-function makeApp() {
+const allowAll: RequestHandler = (_req, _res, next) => next();
+
+function makeApp(adminAuth: RequestHandler = allowAll) {
   const app = express();
   app.use(express.json());
-  app.use("/api/v1/audit", createAuditRouter("https://rpc.example.invalid"));
+  app.use("/api/v1/audit", createAuditRouter("https://rpc.example.invalid", adminAuth));
   return app;
 }
 
@@ -63,4 +66,17 @@ test("POST /archive: negative beforeEntry returns 400 with structured Validation
 
   assert.equal(res.body.error, "ValidationError");
   assert.ok(res.body.issues.some((i: { field: string }) => i.field === "beforeEntry"));
+});
+
+test("createAuditRouter throws when adminAuthMiddleware is missing", () => {
+  assert.throws(
+    () => createAuditRouter("https://rpc.example.invalid", undefined as unknown as RequestHandler),
+    /requires adminAuthMiddleware/,
+  );
+});
+
+test("POST /archive and GET /verify: return 401 without admin credentials", async () => {
+  const app = makeApp(requireApiKey("admin-secret"));
+  await request(app).post("/api/v1/audit/archive").query({ contractId: "C1" }).expect(401);
+  await request(app).get("/api/v1/audit/verify").query({ contractId: "C1" }).expect(401);
 });

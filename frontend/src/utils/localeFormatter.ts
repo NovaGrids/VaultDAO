@@ -9,6 +9,7 @@ import i18n from '../i18n';
 const localeMap: Record<string, string> = {
   en: 'en-US',
   es: 'es-ES',
+  pt: 'pt-BR',
   fr: 'fr-FR',
   ar: 'ar-SA',
   zh: 'zh-CN',
@@ -26,13 +27,14 @@ const getCurrentLocale = (): string => {
  * Format a date according to the current locale
  * @param date - Date to format
  * @param format - 'short' | 'long' | 'full' (defaults to 'long')
- * @returns Formatted date string
+ * @returns Formatted date string, or '' if the date is invalid
  */
 export const formatDate = (
   date: Date | string | number,
   format: 'short' | 'long' | 'full' = 'long'
 ): string => {
   const dateObj = typeof date === 'string' || typeof date === 'number' ? new Date(date) : date;
+  if (isNaN(dateObj.getTime())) return '';
   const locale = getCurrentLocale();
 
   const options: Intl.DateTimeFormatOptions =
@@ -49,10 +51,11 @@ export const formatDate = (
  * Format a time according to the current locale
  * @param date - Date to format
  * @param includeSeconds - Include seconds (defaults to true)
- * @returns Formatted time string
+ * @returns Formatted time string, or '' if the date is invalid
  */
 export const formatTime = (date: Date | string | number, includeSeconds = true): string => {
   const dateObj = typeof date === 'string' || typeof date === 'number' ? new Date(date) : date;
+  if (isNaN(dateObj.getTime())) return '';
   const locale = getCurrentLocale();
 
   const options: Intl.DateTimeFormatOptions = {
@@ -67,10 +70,11 @@ export const formatTime = (date: Date | string | number, includeSeconds = true):
 /**
  * Format a date and time together
  * @param date - Date to format
- * @returns Formatted date and time string
+ * @returns Formatted date and time string, or '' if the date is invalid
  */
 export const formatDateTime = (date: Date | string | number): string => {
   const dateObj = typeof date === 'string' || typeof date === 'number' ? new Date(date) : date;
+  if (isNaN(dateObj.getTime())) return '';
   const locale = getCurrentLocale();
 
   const options: Intl.DateTimeFormatOptions = {
