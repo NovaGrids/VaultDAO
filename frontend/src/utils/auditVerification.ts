@@ -248,21 +248,46 @@ export function buildAuditChain(entries: AuditEntry[]): AuditEntry[] {
   return result;
 }
 
-export function signAuditData(entries: AuditEntry[]): {
+/** Lowercase hex SHA-256 of a UTF-8 string, via Web Crypto. */
+export async function sha256Hex(input: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('SHA-256 is unavailable: Web Crypto (crypto.subtle) is not supported in this environment');
+  }
+  const bytes = new TextEncoder().encode(input);
+  const hash = await subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface AuditDataDigest {
+  /** SHA-256 (hex) of `JSON.stringify(entries) + timestamp` */
+  digest: string;
+  /**
+   * @deprecated Use `digest`. Same value, kept for one release. This is a
+   * checksum, not a cryptographic signature: it proves the export was not
+   * altered after hashing, not who produced it.
+   */
   signature: string;
   timestamp: string;
-  algorithm: string;
+  algorithm: 'SHA-256';
   entryCount: number;
-} {
+}
+
+/**
+ * Compute a SHA-256 integrity digest over an audit export.
+ *
+ * The digest covers `JSON.stringify(entries)` followed by the ISO timestamp,
+ * so a verifier can recompute it with `sha256Hex` from the exported file.
+ */
+export async function signAuditData(entries: AuditEntry[]): Promise<AuditDataDigest> {
   const timestamp = new Date().toISOString();
-  const dataString = JSON.stringify(entries);
-  const combined = `${dataString}${timestamp}`;
-  const signature = simpleHash(combined);
+  const digest = await sha256Hex(`${JSON.stringify(entries)}${timestamp}`);
 
   return {
-    signature,
+    digest,
+    signature: digest,
     timestamp,
-    algorithm: 'SHA-256-like',
+    algorithm: 'SHA-256',
     entryCount: entries.length,
   };
 }
