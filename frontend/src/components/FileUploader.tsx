@@ -10,7 +10,7 @@ import { Upload, Camera, FileText, Loader2, AlertCircle, Eye } from 'lucide-reac
 import FilePreview, { type PreviewFile } from './FilePreview';
 import { uploadToIPFS, isIPFSConfigured, validateCID, gatewayUrl } from './IPFSUploader';
 
-const MAX_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_SIZE = 2 * 1024 * 1024; // 2MB
 const ALLOWED_TYPES = {
   'image/jpeg': ['.jpg', '.jpeg'],
   'image/png': ['.png'],
@@ -18,6 +18,103 @@ const ALLOWED_TYPES = {
   'image/webp': ['.webp'],
   'application/pdf': ['.pdf'],
 };
+
+const EXTENSION_TO_MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
+};
+
+function getExtension(name: string): string {
+  const idx = name.lastIndexOf('.');
+  return idx >= 0 ? name.slice(idx).toLowerCase() : '';
+}
+
+/**
+ * Sniff the file's magic bytes to determine its real type.
+ * Returns null when the content is not a supported type.
+ */
+async function sniffFileType(file: File): Promise<string | null> {
+  try {
+    const buffer = await file.slice(0, 12).arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 4) return null;
+
+    // JPEG: FF D8 FF
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    ) {
+      return 'image/png';
+    }
+    // GIF: 47 49 46 38 ("GIF8")
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+      return 'image/gif';
+    }
+    // WebP: "RIFF" .... "WEBP"
+    if (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    // PDF: "%PDF"
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+      return 'application/pdf';
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validate a single file's size, declared type, extension and actual content.
+ * Returns an error message, or null when the file is valid.
+ */
+async function validateFile(file: File): Promise<string | null> {
+  if (file.size > MAX_SIZE) {
+    return `${file.name} exceeds the ${MAX_SIZE / (1024 * 1024)}MB size limit`;
+  }
+
+  const ext = getExtension(file.name);
+  const declaredType = file.type;
+  const extType = EXTENSION_TO_MIME[ext];
+
+  if (!declaredType || !(declaredType in ALLOWED_TYPES)) {
+    return `${file.name} has an unsupported file type`;
+  }
+  if (!extType || extType !== declaredType) {
+    return `${file.name} has an extension that does not match its type`;
+  }
+
+  const sniffed = await sniffFileType(file);
+  if (!sniffed) {
+    return `${file.name} content is not a supported file type`;
+  }
+  if (sniffed !== declaredType) {
+    return `${file.name} content does not match its declared type`;
+  }
+
+  return null;
+}
 
 export interface UploadedAttachment {
   cid: string;
@@ -60,9 +157,33 @@ export function FileUploader({
     async (acceptedFiles: File[]) => {
       setError(null);
       const remaining = maxFiles - files.length - value.length;
-      const toAdd = acceptedFiles.slice(0, Math.max(0, remaining));
-      if (toAdd.length === 0) {
+      if (remaining <= 0) {
         setError(`Maximum ${maxFiles} files allowed`);
+        return;
+      }
+
+      const validFiles: File[] = [];
+      const errors: string[] = [];
+
+      for (const file of acceptedFiles) {
+        const validationError = await validateFile(file);
+        if (validationError) {
+          errors.push(validationError);
+        } else {
+          validFiles.push(file);
+        }
+      }
+
+      const toAdd = validFiles.slice(0, remaining);
+      if (validFiles.length > remaining) {
+        errors.push(`Maximum ${maxFiles} files allowed`);
+      }
+
+      if (errors.length > 0) {
+        setError(errors.join('; '));
+      }
+
+      if (toAdd.length === 0) {
         return;
       }
 
@@ -116,9 +237,10 @@ export function FileUploader({
   const onDrop = useCallback(
     (acceptedFiles: File[], fileRejections: { readonly errors: readonly { message: string }[] }[]) => {
       if (fileRejections.length > 0) {
-        const first = fileRejections[0];
-        const msg = first?.errors?.[0]?.message ?? 'Invalid file';
-        setError(msg);
+        const messages = fileRejections.map(
+          (r) => r?.errors?.[0]?.message ?? 'Invalid file'
+        );
+        setError(messages.join('; '));
       }
       if (acceptedFiles.length > 0) {
         processFiles(acceptedFiles);
@@ -219,7 +341,12 @@ export function FileUploader({
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg bg-red-500/10 border border-red-500/30 p-3 text-sm text-red-400">
+        <div
+          role="alert"
+          aria-live="assertive"
+          aria-atomic="true"
+          className="flex items-center gap-2 rounded-lg bg-red-500/10 border border-red-500/30 p-3 text-sm text-red-400"
+        >
           <AlertCircle className="h-5 w-5 shrink-0" aria-hidden />
           {error}
         </div>

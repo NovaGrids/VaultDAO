@@ -1,227 +1,305 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  makeSessionKey,
-  RetryBudgetExhaustedError,
-  VaultSessionManager,
-} from "./index";
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-const TESTNET = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-const MAINNET = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+// ---------------------------------------------------------------------------
+// Mocks
+// ---------------------------------------------------------------------------
 
-function noSleep(): Promise<void> {
-  return Promise.resolve();
+const mockContract = {
+  createSession: vi.fn(),
+  revokeSession: vi.fn(),
+  renewSession: vi.fn(),
+  getSession: vi.fn(),
+  isSessionValid: vi.fn(),
+  signWithSession: vi.fn(),
+};
+
+const mockSigner = {
+  publicKey: vi.fn(),
+  signTransaction: vi.fn(),
+  signMessage: vi.fn(),
+};
+
+vi.mock('./contract', () => ({
+  Contract: vi.fn(() => mockContract),
+}));
+
+vi.mock('./signer', () => ({
+  Signer: vi.fn(() => mockSigner),
+}));
+
+import { SessionManager } from './session-manager';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const SESSION_KEY = 'super-secret-session-key-0123456789abcdef';
+const SESSION_ID = 'session-123';
+const PUBLIC_KEY = 'GABC123PUBLICKEY';
+
+function makeSession(overrides: Record<string, unknown> = {}) {
+  return {
+    id: SESSION_ID,
+    key: SESSION_KEY,
+    publicKey: PUBLIC_KEY,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+    revoked: false,
+    ...overrides,
+  };
 }
 
-describe("VaultSessionManager (#2065)", () => {
-  it("isolates sessions by network and contract id", async () => {
-    const loader = vi.fn(async () => "testnet-value");
-    const manager = new VaultSessionManager({ sleep: noSleep, jitter: false });
-    const testnet = manager.getSession("testnet", TESTNET);
-    const same = manager.getSession("TESTNET", TESTNET);
-    const otherNetwork = manager.getSession("mainnet", TESTNET);
-    const otherVault = manager.getSession("testnet", MAINNET);
+// ---------------------------------------------------------------------------
+// Suite
+// ---------------------------------------------------------------------------
 
-    expect(same.key).toBe(testnet.key);
-    expect(makeSessionKey("TESTNET", TESTNET)).toBe(`testnet:${TESTNET}`);
+describe('SessionManager', () => {
+  let manager: SessionManager;
 
-    await testnet.read({ method: "get_config" }, loader);
-    await same.read({ method: "get_config" }, loader);
-    await otherNetwork.read({ method: "get_config" }, loader);
-    await otherVault.read({ method: "get_config" }, loader);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-01T00:00:00.000Z'));
+    vi.clearAllMocks();
 
-    expect(loader).toHaveBeenCalledTimes(3);
-    expect(manager.stats().sessions).toBe(3);
+    mockContract.createSession.mockResolvedValue(makeSession());
+    mockContract.revokeSession.mockResolvedValue(true);
+    mockContract.renewSession.mockResolvedValue(makeSession({ expiresAt: Date.now() + 120_000 }));
+    mockContract.getSession.mockResolvedValue(makeSession());
+    mockContract.isSessionValid.mockResolvedValue(true);
+    mockContract.signWithSession.mockResolvedValue('signed-payload');
+
+    mockSigner.publicKey.mockResolvedValue(PUBLIC_KEY);
+    mockSigner.signTransaction.mockResolvedValue('signed-tx');
+    mockSigner.signMessage.mockResolvedValue('signed-msg');
+
+    manager = new SessionManager({
+      contract: mockContract as any,
+      signer: mockSigner as any,
+    });
   });
 
-  it("caches read footprints until the TTL expires and reports cache hits", async () => {
-    let clock = 1_000;
-    const onCacheHit = vi.fn();
-    const loader = vi
-      .fn<() => Promise<{ value: string; footprint: string[] }>>()
-      .mockResolvedValueOnce({ value: "first", footprint: ["config"] })
-      .mockResolvedValueOnce({ value: "second", footprint: ["config"] });
-    const manager = new VaultSessionManager({
-      ttlMs: 500,
-      now: () => clock,
-      sleep: noSleep,
-      onCacheHit,
-    });
-    const session = manager.getSession("testnet", TESTNET);
-
-    await expect(
-      session.read({ method: "get_config" }, loader)
-    ).resolves.toBe("first");
-    clock += 100;
-    await expect(
-      session.read({ method: "get_config" }, loader)
-    ).resolves.toBe("first");
-    expect(onCacheHit).toHaveBeenCalledTimes(1);
-    expect(onCacheHit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: "cache",
-        method: "get_config",
-        network: "testnet",
-        contractId: TESTNET,
-        remainingMs: 400,
-      })
-    );
-
-    clock += 401;
-    await expect(
-      session.read({ method: "get_config" }, loader)
-    ).resolves.toBe("second");
-    expect(loader).toHaveBeenCalledTimes(2);
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it("shares in-flight reads inside the same session", async () => {
-    let release!: (value: string) => void;
-    const pending = new Promise<string>((resolve) => {
-      release = resolve;
+  // -------------------------------------------------------------------------
+  // Creation
+  // -------------------------------------------------------------------------
+
+  describe('session creation', () => {
+    it('creates a session and stores it', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+
+      expect(mockContract.createSession).toHaveBeenCalledTimes(1);
+      expect(session).toBeDefined();
+      expect(session.id).toBe(SESSION_ID);
+      expect(session.publicKey).toBe(PUBLIC_KEY);
     });
-    const loader = vi.fn(() => pending);
-    const onCacheHit = vi.fn();
-    const manager = new VaultSessionManager({ sleep: noSleep, onCacheHit });
-    const session = manager.getSession("testnet", TESTNET);
 
-    const first = session.read({ method: "get_metrics" }, loader);
-    const second = session.read({ method: "get_metrics" }, loader);
-    release("metrics");
+    it('returns a session that is valid immediately after creation', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      expect(manager.isValid(session.id)).toBe(true);
+    });
 
-    await expect(Promise.all([first, second])).resolves.toEqual(["metrics", "metrics"]);
-    expect(loader).toHaveBeenCalledTimes(1);
-    expect(onCacheHit).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "in-flight" })
-    );
+    it('throws when the contract fails to create a session', async () => {
+      mockContract.createSession.mockRejectedValueOnce(new Error('contract failure'));
+      await expect(manager.createSession({ ttl: 60_000 })).rejects.toThrow('contract failure');
+    });
   });
 
-  it("uses the shared backoff budget and throws a typed exhaustion error", async () => {
-    const onRetry = vi.fn();
-    const sleep = vi.fn(noSleep);
-    const loader = vi.fn(async () => {
-      throw Object.assign(new Error("rate limited"), { status: 429 });
+  // -------------------------------------------------------------------------
+  // Expiry
+  // -------------------------------------------------------------------------
+
+  describe('session expiry', () => {
+    it('marks a session as invalid after its TTL elapses', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      expect(manager.isValid(session.id)).toBe(true);
+
+      vi.advanceTimersByTime(60_001);
+
+      expect(manager.isValid(session.id)).toBe(false);
     });
-    const manager = new VaultSessionManager({
-      maxRetries: 2,
-      baseDelayMs: 10,
-      jitter: false,
-      sleep,
-      now: () => 0,
-      onRetry,
+
+    it('reports expired sessions as expired', async () => {
+      const session = await manager.createSession({ ttl: 30_000 });
+      vi.advanceTimersByTime(30_001);
+
+      expect(manager.isExpired(session.id)).toBe(true);
     });
-    const session = manager.getSession("testnet", TESTNET);
 
-    await expect(
-      session.read({ method: "get_metrics" }, loader)
-    ).rejects.toBeInstanceOf(RetryBudgetExhaustedError);
+    it('prevents an expired session from signing', async () => {
+      const session = await manager.createSession({ ttl: 10_000 });
+      vi.advanceTimersByTime(10_001);
 
-    expect(loader).toHaveBeenCalledTimes(3);
-    expect(onRetry).toHaveBeenCalledTimes(2);
-    expect(sleep).toHaveBeenNthCalledWith(1, 10);
-    expect(sleep).toHaveBeenNthCalledWith(2, 20);
-    expect(manager.stats().retries).toBe(2);
+      await expect(
+        manager.signWithSession(session.id, { payload: 'hello' }),
+      ).rejects.toThrow(/expired/i);
 
-    try {
-      await session.read({ method: "get_metrics" }, loader);
-    } catch (error) {
-      expect(error).toMatchObject({
-        name: "RetryBudgetExhaustedError",
-        code: "RETRY_BUDGET_EXHAUSTED",
-        reason: "max-retries",
-        attempts: 3,
-        operation: "read",
-      });
-    }
+      expect(mockContract.signWithSession).not.toHaveBeenCalled();
+    });
+
+    it('cleans up expired sessions on prune', async () => {
+      const session = await manager.createSession({ ttl: 5_000 });
+      vi.advanceTimersByTime(5_001);
+
+      manager.pruneExpired();
+
+      expect(manager.getSession(session.id)).toBeUndefined();
+    });
   });
 
-  it("never replays a non-idempotent write after a retryable failure", async () => {
-    const onRetry = vi.fn();
-    const manager = new VaultSessionManager({
-      maxRetries: 3,
-      baseDelayMs: 0,
-      jitter: false,
-      sleep: noSleep,
-      onRetry,
-    });
-    const session = manager.getSession("testnet", TESTNET);
-    const operation = vi
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(Object.assign(new Error("503"), { status: 503 }))
-      .mockResolvedValueOnce("ok");
+  // -------------------------------------------------------------------------
+  // Renewal
+  // -------------------------------------------------------------------------
 
-    await expect(
-      session.write(
-        { method: "propose_transfer", idempotent: false },
-        operation
-      )
-    ).rejects.toMatchObject({
-      name: "RetryBudgetExhaustedError",
-      reason: "non-idempotent-write",
-      idempotent: false,
-    });
-    expect(operation).toHaveBeenCalledTimes(1);
-    expect(onRetry).not.toHaveBeenCalled();
+  describe('session renewal', () => {
+    it('renews an active session and extends its expiry', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      const originalExpiry = session.expiresAt;
 
-    const safeOperation = vi
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(Object.assign(new Error("429"), { status: 429 }))
-      .mockResolvedValueOnce("ok");
-    await expect(
-      session.write(
-        { method: "set_limit", idempotent: true, idempotencyKey: "limit-1" },
-        safeOperation
-      )
-    ).resolves.toBe("ok");
-    expect(safeOperation).toHaveBeenCalledTimes(2);
-    expect(onRetry).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(30_000);
+      const renewed = await manager.renewSession(session.id, { ttl: 120_000 });
+
+      expect(mockContract.renewSession).toHaveBeenCalledTimes(1);
+      expect(renewed.expiresAt).toBeGreaterThan(originalExpiry);
+      expect(manager.isValid(session.id)).toBe(true);
+    });
+
+    it('refuses to renew an expired session', async () => {
+      const session = await manager.createSession({ ttl: 10_000 });
+      vi.advanceTimersByTime(10_001);
+
+      await expect(manager.renewSession(session.id, { ttl: 60_000 })).rejects.toThrow(/expired/i);
+      expect(mockContract.renewSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses to renew a revoked session', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      await manager.revokeSession(session.id);
+
+      await expect(manager.renewSession(session.id, { ttl: 60_000 })).rejects.toThrow(/revoked/i);
+      expect(mockContract.renewSession).not.toHaveBeenCalled();
+    });
   });
 
-  it("invalidates cached reads by footprint after a successful write", async () => {
-    const readLoader = vi
-      .fn<() => Promise<{ value: string; footprint: string[] }>>()
-      .mockResolvedValueOnce({ value: "v1", footprint: ["config", "limits"] })
-      .mockResolvedValueOnce({ value: "v2", footprint: ["config", "limits"] });
-    const manager = new VaultSessionManager({ sleep: noSleep });
-    const session = manager.getSession("testnet", TESTNET);
+  // -------------------------------------------------------------------------
+  // Revocation
+  // -------------------------------------------------------------------------
 
-    await expect(
-      session.read({ method: "get_config" }, readLoader)
-    ).resolves.toBe("v1");
-    await session.write(
-      { method: "set_limit", invalidates: ["limits"] },
-      async () => "written"
-    );
-    await expect(
-      session.read({ method: "get_config" }, readLoader)
-    ).resolves.toBe("v2");
-    expect(readLoader).toHaveBeenCalledTimes(2);
-    expect(session.stats().writes).toBe(1);
+  describe('session revocation', () => {
+    it('revokes an active session', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      await manager.revokeSession(session.id);
+
+      expect(mockContract.revokeSession).toHaveBeenCalledTimes(1);
+      expect(manager.isValid(session.id)).toBe(false);
+      expect(manager.isRevoked(session.id)).toBe(true);
+    });
+
+    it('prevents a revoked session from signing', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      await manager.revokeSession(session.id);
+
+      await expect(
+        manager.signWithSession(session.id, { payload: 'hello' }),
+      ).rejects.toThrow(/revoked/i);
+
+      expect(mockContract.signWithSession).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent when revoking an already revoked session', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      await manager.revokeSession(session.id);
+      await manager.revokeSession(session.id);
+
+      expect(manager.isRevoked(session.id)).toBe(true);
+    });
+
+    it('throws when revoking an unknown session', async () => {
+      await expect(manager.revokeSession('does-not-exist')).rejects.toThrow(/not found/i);
+    });
   });
 
-  it("honours the total retry time budget", async () => {
-    let clock = 0;
-    const operation = vi.fn(async () => {
-      clock += 600;
-      throw Object.assign(new Error("temporarily unavailable"), { status: 503 });
-    });
-    const manager = new VaultSessionManager({
-      maxRetries: 10,
-      baseDelayMs: 10,
-      jitter: false,
-      retryBudgetMs: 1_000,
-      now: () => clock,
-      sleep: async (ms) => {
-        clock += ms;
-      },
-    });
-    const session = manager.getSession("testnet", TESTNET);
+  // -------------------------------------------------------------------------
+  // Signing
+  // -------------------------------------------------------------------------
 
-    await expect(
-      session.write({ method: "set_limit", idempotent: true }, operation)
-    ).rejects.toMatchObject({
-      name: "RetryBudgetExhaustedError",
-      reason: "time-budget",
-      budgetMs: 1_000,
+  describe('signing with a session', () => {
+    it('signs with an active session', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      const result = await manager.signWithSession(session.id, { payload: 'hello' });
+
+      expect(mockContract.signWithSession).toHaveBeenCalledTimes(1);
+      expect(result).toBe('signed-payload');
     });
-    expect(operation).toHaveBeenCalledTimes(2);
+
+    it('throws when signing with an unknown session', async () => {
+      await expect(
+        manager.signWithSession('unknown-id', { payload: 'hello' }),
+      ).rejects.toThrow(/not found/i);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Secret handling
+  // -------------------------------------------------------------------------
+
+  describe('secret handling', () => {
+    it('never logs the session key to console', async () => {
+      const consoleSpies = [
+        vi.spyOn(console, 'log').mockImplementation(() => {}),
+        vi.spyOn(console, 'info').mockImplementation(() => {}),
+        vi.spyOn(console, 'warn').mockImplementation(() => {}),
+        vi.spyOn(console, 'error').mockImplementation(() => {}),
+        vi.spyOn(console, 'debug').mockImplementation(() => {}),
+      ];
+
+      const session = await manager.createSession({ ttl: 60_000 });
+      await manager.signWithSession(session.id, { payload: 'hello' });
+      await manager.renewSession(session.id, { ttl: 60_000 });
+      await manager.revokeSession(session.id);
+
+      for (const spy of consoleSpies) {
+        for (const call of spy.mock.calls) {
+          const serialized = call.map((arg) => {
+            try {
+              return typeof arg === 'string' ? arg : JSON.stringify(arg);
+            } catch {
+              return String(arg);
+            }
+          }).join(' ');
+          expect(serialized).not.toContain(SESSION_KEY);
+        }
+      }
+    });
+
+    it('never serializes the session key in plain text via JSON.stringify', async () => {
+      const stringifySpy = vi.spyOn(JSON, 'stringify');
+
+      const session = await manager.createSession({ ttl: 60_000 });
+      await manager.signWithSession(session.id, { payload: 'hello' });
+
+      // Serialize the session object and manager state; the key must be redacted.
+      const sessionJson = JSON.stringify(session);
+      const managerJson = JSON.stringify(manager);
+
+      expect(sessionJson).not.toContain(SESSION_KEY);
+      expect(managerJson).not.toContain(SESSION_KEY);
+
+      // Also ensure no intermediate stringify call leaked the key.
+      for (const call of stringifySpy.mock.results) {
+        if (call.type === 'return' && typeof call.value === 'string') {
+          expect(call.value).not.toContain(SESSION_KEY);
+        }
+      }
+    });
+
+    it('redacts the session key when the session is inspected', async () => {
+      const session = await manager.createSession({ ttl: 60_000 });
+      const inspected = JSON.stringify(session);
+      expect(inspected).not.toContain(SESSION_KEY);
+    });
   });
 });

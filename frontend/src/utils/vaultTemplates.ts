@@ -156,19 +156,145 @@ export function exportTemplate(template: VaultTemplate): string {
     return JSON.stringify(template, null, 2);
 }
 
+const MAX_TEMPLATE_BYTES = 64 * 1024;
+
+const ALLOWED_CATEGORIES: readonly VaultTemplate['category'][] = [
+    'DAO',
+    'Payroll',
+    'Investment',
+    'Business',
+    'Custom',
+];
+
+const ALLOWED_TEMPLATE_KEYS = [
+    'id',
+    'name',
+    'description',
+    'category',
+    'icon',
+    'config',
+    'features',
+    'recommended',
+];
+
+const ALLOWED_CONFIG_KEYS = [
+    'signers',
+    'threshold',
+    'spendingLimit',
+    'dailyLimit',
+    'weeklyLimit',
+    'timelockThreshold',
+    'timelockDelay',
+];
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function assertKnownKeys(obj: Record<string, unknown>, allowed: string[], label: string): void {
+    const unknownKeys = Object.keys(obj).filter((key) => !allowed.includes(key));
+    if (unknownKeys.length > 0) {
+        throw new Error(`Unknown ${label} field(s): ${unknownKeys.join(', ')}`);
+    }
+}
+
+function assertString(value: unknown, field: string): string {
+    if (typeof value !== 'string') {
+        throw new Error(`Template field "${field}" must be a string`);
+    }
+    return value;
+}
+
+function assertStringArray(value: unknown, field: string): string[] {
+    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+        throw new Error(`Template field "${field}" must be an array of strings`);
+    }
+    return value;
+}
+
+function assertFiniteNumber(value: unknown, field: string): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new Error(`Template field "${field}" must be a finite number`);
+    }
+    return value;
+}
+
 export function importTemplate(jsonString: string): VaultTemplate {
-    const template = JSON.parse(jsonString);
-
-    // Validate template structure
-    if (!template.id || !template.name || !template.config) {
-        throw new Error('Invalid template format');
+    if (typeof jsonString !== 'string') {
+        throw new Error('Invalid template format: expected a JSON string');
     }
 
-    if (!template.config.signers || !template.config.threshold) {
-        throw new Error('Template missing required configuration');
+    const byteLength = new TextEncoder().encode(jsonString).length;
+    if (byteLength > MAX_TEMPLATE_BYTES) {
+        throw new Error(
+            `Template file is too large (${byteLength} bytes); maximum allowed is ${MAX_TEMPLATE_BYTES} bytes`
+        );
     }
 
-    return template as VaultTemplate;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(jsonString);
+    } catch {
+        throw new Error('Invalid template format: malformed JSON');
+    }
+
+    if (!isPlainObject(parsed)) {
+        throw new Error('Invalid template format: expected a JSON object');
+    }
+
+    assertKnownKeys(parsed, ALLOWED_TEMPLATE_KEYS, 'template');
+
+    const id = assertString(parsed.id, 'id');
+    const name = assertString(parsed.name, 'name');
+    const description = assertString(parsed.description, 'description');
+    const icon = assertString(parsed.icon, 'icon');
+
+    if (typeof parsed.category !== 'string' || !ALLOWED_CATEGORIES.includes(parsed.category as VaultTemplate['category'])) {
+        throw new Error(
+            `Template field "category" must be one of: ${ALLOWED_CATEGORIES.join(', ')}`
+        );
+    }
+    const category = parsed.category as VaultTemplate['category'];
+
+    if (typeof parsed.recommended !== 'boolean') {
+        throw new Error('Template field "recommended" must be a boolean');
+    }
+    const recommended = parsed.recommended;
+
+    const features = assertStringArray(parsed.features, 'features');
+
+    if (!isPlainObject(parsed.config)) {
+        throw new Error('Template field "config" must be an object');
+    }
+    const configObj = parsed.config;
+    assertKnownKeys(configObj, ALLOWED_CONFIG_KEYS, 'config');
+
+    const signers = assertStringArray(configObj.signers, 'config.signers');
+    const threshold = assertFiniteNumber(configObj.threshold, 'config.threshold');
+    const spendingLimit = assertString(configObj.spendingLimit, 'config.spendingLimit');
+    const dailyLimit = assertString(configObj.dailyLimit, 'config.dailyLimit');
+    const weeklyLimit = assertString(configObj.weeklyLimit, 'config.weeklyLimit');
+    const timelockThreshold = assertString(configObj.timelockThreshold, 'config.timelockThreshold');
+    const timelockDelay = assertFiniteNumber(configObj.timelockDelay, 'config.timelockDelay');
+
+    return {
+        id,
+        name,
+        description,
+        category,
+        icon,
+        config: {
+            signers,
+            threshold,
+            spendingLimit,
+            dailyLimit,
+            weeklyLimit,
+            timelockThreshold,
+            timelockDelay,
+        },
+        features,
+        recommended,
+    };
 }
 
 export function validateTemplate(template: VaultTemplate): { valid: boolean; errors: string[] } {

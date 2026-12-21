@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { CheckCircle, AlertTriangle, Loader, Download, FileText, Image, Code } from 'lucide-react';
 import { env } from '../config/env';
+import { validateCID } from './IPFSUploader';
 
 const MAX_PREVIEW_BYTES = 10 * 1024 * 1024; // 10 MB
 const CACHE_PREFIX = 'ipfs_verify_';
@@ -81,9 +82,16 @@ const IPFSAttachmentViewer: React.FC<IPFSAttachmentViewerProps> = ({
   const [fileSize, setFileSize] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const gatewayUrl = `${env.ipfsGatewayUrl}/${cid}`;
+  const isValidCid = validateCID(cid);
+  const gatewayUrl = isValidCid ? `${env.ipfsGatewayUrl}/${cid}` : '';
 
   const verify = useCallback(async () => {
+    if (!isValidCid) {
+      setErrorMsg('Invalid CID');
+      setStatus('error');
+      return;
+    }
+
     const cached = getCached(cid);
     if (cached) {
       setComputedHash(cached.hash);
@@ -156,7 +164,7 @@ const IPFSAttachmentViewer: React.FC<IPFSAttachmentViewerProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Failed to fetch file');
       setStatus('error');
     }
-  }, [cid, expectedHash, fileName, gatewayUrl, onVerify]);
+  }, [cid, expectedHash, fileName, gatewayUrl, isValidCid, onVerify]);
 
   useEffect(() => {
     verify();
@@ -281,6 +289,7 @@ const IPFSAttachmentViewer: React.FC<IPFSAttachmentViewerProps> = ({
           title={fileName}
           sandbox=""
           className="w-full h-96 rounded border border-gray-700"
+          sandbox=""
         />
       );
     }

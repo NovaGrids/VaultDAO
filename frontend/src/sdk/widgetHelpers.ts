@@ -3,6 +3,8 @@
  * Utility functions for widget development
  */
 
+import { WIDGET_PERMISSION_KEYS } from '../utils/widgetPermissions';
+
 /**
  * Create a debounced function
  */
@@ -234,32 +236,29 @@ export const storage = {
 /**
  * Validate widget manifest
  */
-export function validateManifest(manifest: any): boolean {
-  if (!manifest) return false;
-  
-  const required = [
-    'metadata',
-    'metadata.id',
-    'metadata.name',
-    'metadata.version',
-    'metadata.author',
-    'permissions',
-    'entryPoint',
-  ];
-
-  for (const path of required) {
-    const keys = path.split('.');
-    let obj = manifest;
-    
-    for (const key of keys) {
-      if (!obj || !(key in obj)) {
-        return false;
-      }
-      obj = obj[key];
-    }
+export function validateManifest(manifest: unknown): boolean {
+  if (!isRecord(manifest) || !isRecord(manifest.metadata) || !isRecord(manifest.permissions)) {
+    return false;
   }
 
-  return true;
+  const { metadata, permissions, entryPoint } = manifest;
+  const requiredMetadata = ['id', 'name', 'version', 'author'] as const;
+  if (!requiredMetadata.every((key) => isNonEmptyString(metadata[key]))) return false;
+  if (!isNonEmptyString(entryPoint)) return false;
+
+  return Object.entries(permissions).every(
+    ([permission, value]) =>
+      WIDGET_PERMISSION_KEYS.some((knownPermission) => knownPermission === permission) &&
+      typeof value === 'boolean',
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
 }
 
 /**

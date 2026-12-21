@@ -1,18 +1,45 @@
 /**
  * Export utilities for CSV, JSON, and PDF reports.
  */
-import { csvLine, toCsv as serializeCsv } from './csv';
-
 export type ExportFormat = 'csv' | 'json' | 'pdf';
 
 /** Record-like row for export. */
 export type ExportRow = Record<string, string | number | boolean | null | undefined>;
 export type TabularRow = Record<string, unknown>;
 
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+/**
+ * Escape a single CSV cell value.
+ * Cells starting with a spreadsheet formula prefix (=, +, -, @, tab, CR)
+ * are prefixed with a single quote to prevent formula injection, then
+ * quoted per RFC 4180 when necessary.
+ */
+export function escapeCsvCell(value: unknown): string {
+  let str = value == null ? '' : String(value);
+  if (FORMULA_PREFIX.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/** Serialize headers + rows to CSV, escaping every cell. */
+function serializeCsv(headers: string[], rows: TabularRow[]): string {
+  const lines: string[] = [];
+  lines.push(headers.map((h) => escapeCsvCell(h)).join(','));
+  for (const row of rows) {
+    lines.push(headers.map((h) => escapeCsvCell(row[h])).join(','));
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
 /** Convert array of objects to CSV with headers. */
 export function toCSV(rows: ExportRow[], headers?: string[]): string {
   if (rows.length === 0) {
-    return csvLine(headers ?? []) + '\r\n';
+    return serializeCsv(headers ?? [], []);
   }
   const keys = headers ?? Object.keys(rows[0] ?? {});
   return serializeCsv(keys, rows);
@@ -71,20 +98,24 @@ export function toCsv(headers: string[], rows: TabularRow[]): string {
   return serializeCsv(headers, rows);
 }
 
-/** Download CSV from headers + rows (ExportModal API). */
-export function downloadCsv(
-  headers: string[],
-  rows: TabularRow[],
-  filename: string
-): void {
-  const csv = toCsv(headers, rows);
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+/** Trigger browser download of a blob. */
+function triggerDownload(content: string, filename: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** Download CSV from headers + rows (ExportModal API). */
+export function downloadCsv(
+  headers: string[],
+  rows: TabularRow[],
+  filename: string
+): void {
+  triggerDownload(toCsv(headers, rows), filename, 'text/csv;charset=utf-8');
 }
 
 /** Convert tabular data to pretty-printed JSON. */
@@ -105,14 +136,7 @@ export function downloadJson(
   rows: TabularRow[],
   filename: string
 ): void {
-  const json = toJson(headers, rows);
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerDownload(toJson(headers, rows), filename, 'application/json;charset=utf-8');
 }
 
 /** Derive financial summary from rows with amount/token fields. */
@@ -232,24 +256,12 @@ export function generatePdf(options: {
 
 /** Trigger browser download of CSV (legacy: raw content). */
 export function downloadCSV(content: string, filename: string): void {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerDownload(content, filename, 'text/csv;charset=utf-8');
 }
 
 /** Trigger browser download of JSON. */
 export function downloadJSON(content: string, filename: string): void {
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerDownload(content, filename, 'application/json;charset=utf-8');
 }
 
 /** Generate PDF report (legacy async API). */

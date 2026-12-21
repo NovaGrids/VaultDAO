@@ -11,6 +11,8 @@ interface DeployVaultProps {
 
 type WizardStep = 'choose' | 'signers' | 'config' | 'review';
 
+const isValidStellarAddress = (address: string): boolean => /^G[A-Z2-7]{55}$/.test(address);
+
 export default function DeployVault({ onDeploy, onClose }: DeployVaultProps) {
     const [currentStep, setCurrentStep] = useState<WizardStep>('choose');
     const [showTemplateMarketplace, setShowTemplateMarketplace] = useState(false);
@@ -77,6 +79,14 @@ export default function DeployVault({ onDeploy, onClose }: DeployVaultProps) {
                 throw new Error('At least one signer is required');
             }
 
+            if (validSigners.some((s) => !isValidStellarAddress(s.trim()))) {
+                throw new Error('Invalid Stellar address');
+            }
+
+            if (new Set(validSigners.map((s) => s.trim())).size !== validSigners.length) {
+                throw new Error('Duplicate signers are not allowed');
+            }
+
             if (config.threshold > validSigners.length) {
                 throw new Error('Threshold cannot exceed number of signers');
             }
@@ -95,10 +105,18 @@ export default function DeployVault({ onDeploy, onClose }: DeployVaultProps) {
         switch (currentStep) {
             case 'choose':
                 return true;
-            case 'signers':
-                return signers.filter((s) => s.trim().length > 0).length > 0;
+            case 'signers': {
+                const validSigners = signers.filter((s) => s.trim().length > 0);
+                if (validSigners.length === 0) return false;
+                if (validSigners.some((s) => !isValidStellarAddress(s.trim()))) return false;
+                return new Set(validSigners.map((s) => s.trim())).size === validSigners.length;
+            }
             case 'config':
-                return config.threshold >= 1 && parseInt(config.spendingLimit) > 0;
+                return (
+                    config.threshold >= 1 &&
+                    config.threshold <= signers.filter((s) => s.trim().length > 0).length &&
+                    parseInt(config.spendingLimit) > 0
+                );
             case 'review':
                 return true;
             default:

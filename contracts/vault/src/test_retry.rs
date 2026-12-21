@@ -58,24 +58,8 @@ mod tests {
                 max_retries: 3,
                 initial_backoff_ledgers: 10,
             },
-            recovery_config: types::RecoveryConfig {
-                guardians: soroban_sdk::vec![&env],
-                threshold: 0,
-                delay: 0,
-                recovery_ttl_ledgers: 0,
-            },
-            staking_config: types::StakingConfig {
-                compound_lock_period: 17280,
-                compound_epoch: 17280,
-                enabled: false,
-                min_amount: 0,
-                base_stake_bps: 0,
-                max_stake_amount: 0,
-                reputation_discount_threshold: 0,
-                reputation_discount_percentage: 0,
-                slash_percentage: 0,
-                ..Default::default()
-            },
+            recovery_config: types::RecoveryConfig::default(&env),
+            staking_config: types::StakingConfig::default(&env),
             proposal_id_prefix: 0,
         };
 
@@ -181,7 +165,6 @@ mod tests {
     // ========================================================================
 
     #[test]
-    #[ignore = "quarantined: fixture has fewer signers than its threshold (ThresholdTooHigh) (docs/reference/TESTING.md)"]
     fn test_retry_disabled_returns_error() {
         let env = Env::default();
         env.mock_all_auths();
@@ -189,6 +172,7 @@ mod tests {
         let contract_id = env.register(VaultDAO, ());
         let client = VaultDAOClient::new(&env, &contract_id);
         let admin = Address::generate(&env);
+        let signer1 = Address::generate(&env);
 
         let init_config = types::InitConfig {
             upgrade_timelock_delay: 17_280,
@@ -199,7 +183,7 @@ mod tests {
             vote_weight: crate::types::VoteWeight::Flat,
             high_impact_threshold: 70,
             admin_rotation_delay: 1440,
-            signers: soroban_sdk::vec![&env, admin.clone()],
+            signers: soroban_sdk::vec![&env, admin.clone(), signer1.clone()],
             threshold: 2,
             quorum: 0,
             quorum_percentage: 0,
@@ -224,24 +208,8 @@ mod tests {
                 max_retries: 3,
                 initial_backoff_ledgers: 10,
             },
-            recovery_config: types::RecoveryConfig {
-                guardians: soroban_sdk::vec![&env],
-                threshold: 0,
-                delay: 0,
-                recovery_ttl_ledgers: 0,
-            },
-            staking_config: types::StakingConfig {
-                compound_lock_period: 17280,
-                compound_epoch: 17280,
-                enabled: false,
-                min_amount: 0,
-                base_stake_bps: 0,
-                max_stake_amount: 0,
-                reputation_discount_threshold: 0,
-                reputation_discount_percentage: 0,
-                slash_percentage: 0,
-                ..Default::default()
-            },
+            recovery_config: types::RecoveryConfig::default(&env),
+            staking_config: types::StakingConfig::default(&env),
         };
         client.initialize(&admin, &init_config);
 
@@ -432,6 +400,9 @@ mod tests {
         assert!(schedule_res.is_ok());
         let execute_res = client.try_retry_execute_proposal(&admin, &proposal_id);
         assert!(execute_res.is_ok());
+    }
+
+    // ========================================================================
     // dead-letter queue tests
     // ========================================================================
 
@@ -528,25 +499,6 @@ mod tests {
             retry_count: 3,
             next_retry_ledger: 0,
             last_retry_ledger: 0,
-    // Failed multi-phase execution must leave an observable audit trail (#899)
-    // ========================================================================
-
-    /// A failed multi-phase execution must not be silently retryable with no
-    /// audit trail: after the call returns `Ok`, the persisted proposal status
-    /// must be `Failed` or `RolledBack` (never `Executed`/`Approved`), and the
-    /// retry state must record the attempt so the failure is observable.
-    #[test]
-    fn test_failed_execution_persists_audit_trail() {
-        let (env, contract_id, client, admin, _s1, _s2, _token) = setup_vault_with_retry();
-
-        let proposal_id = 1u64;
-        let current = env.ledger().sequence() as u64;
-
-        // Seed a retry state so the retry path is reachable and observable.
-        let retry_state = types::RetryState {
-            retry_count: 1,
-            next_retry_ledger: current,
-            last_retry_ledger: current,
         };
         env.as_contract(&contract_id, || {
             storage::set_retry_state(&env, proposal_id, &retry_state)
@@ -597,6 +549,33 @@ mod tests {
             storage::get_dead_letter(&env, proposal_id)
         });
         assert!(dl.is_some());
+    }
+
+    // ========================================================================
+    // Failed multi-phase execution must leave an observable audit trail (#899)
+    // ========================================================================
+
+    /// A failed multi-phase execution must not be silently retryable with no
+    /// audit trail: after the call returns `Ok`, the persisted proposal status
+    /// must be `Failed` or `RolledBack` (never `Executed`/`Approved`), and the
+    /// retry state must record the attempt so the failure is observable.
+    #[test]
+    fn test_failed_execution_persists_audit_trail() {
+        let (env, contract_id, client, admin, _s1, _s2, _token) = setup_vault_with_retry();
+
+        let proposal_id = 1u64;
+        let current = env.ledger().sequence() as u64;
+
+        // Seed a retry state so the retry path is reachable and observable.
+        let retry_state = types::RetryState {
+            retry_count: 1,
+            next_retry_ledger: current,
+            last_retry_ledger: current,
+        };
+        env.as_contract(&contract_id, || {
+            storage::set_retry_state(&env, proposal_id, &retry_state)
+        });
+
         // Attempt the retry. Whether it succeeds or errors, the call must not
         // silently swallow the failure without persisting observable state.
         let res = client.try_retry_execute_proposal(&admin, &proposal_id);
