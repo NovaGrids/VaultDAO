@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+
+permissions:
+  contents: read
+
 jobs:
   e2e-typecheck:
     name: E2E typecheck
