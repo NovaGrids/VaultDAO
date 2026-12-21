@@ -34,6 +34,8 @@ fi
 
 # Check that every uncommented `mod test*;` declaration is guarded by
 # `#[cfg(test)]`, allowing intervening comments and blank lines.
+# Accept #[cfg(test)] and #[cfg(all(test, ...))]; both compile only under test.
+cfg_test_re='^#\[cfg\((all\()?test[,)]'
 unguarded=()
 while IFS=: read -r lineno _rest; do
   [[ -z "${lineno}" ]] && continue
@@ -48,7 +50,7 @@ while IFS=: read -r lineno _rest; do
       i=$((i - 1))
       continue
     fi
-    if [[ "${trimmed}" == "#[cfg(test)]" ]]; then
+    if [[ "${trimmed}" =~ ${cfg_test_re} ]]; then
       guarded=1
     fi
     break

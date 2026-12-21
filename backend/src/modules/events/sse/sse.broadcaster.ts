@@ -15,7 +15,7 @@ import type { ContractEvent } from "../events.types.js";
 const logger = createLogger("sse-broadcaster");
 
 /** How often to write a comment line to keep idle connections/proxies alive. */
-const KEEPALIVE_INTERVAL_MS = 15_000;
+export const KEEPALIVE_INTERVAL_MS = 15_000;
 
 interface SseClient {
   id: string;
@@ -44,9 +44,16 @@ function parseTopics(topicParam: string | undefined): Set<string> {
   );
 }
 
+/** Exposed for tests: topic normalization/parsing semantics. */
+export function parseTopicParam(topicParam: string | undefined): string[] {
+  return Array.from(parseTopics(topicParam));
+}
+
 export class EventSseBroadcaster {
   private clients: Map<string, SseClient> = new Map();
   private keepAliveInterval: ReturnType<typeof setInterval> | null = null;
+
+  constructor(private readonly keepAliveMs: number = KEEPALIVE_INTERVAL_MS) {}
 
   /**
    * Registers a new SSE client on the given response, writes the SSE
@@ -66,6 +73,11 @@ export class EventSseBroadcaster {
     });
     res.flushHeaders();
     res.write("retry: 5000\n\n");
+    // A client whose write fails during the preamble is not usable.
+    if (res.writableEnded) {
+      logger.warn("sse client response already ended", { clientId: id });
+      return id;
+    }
 
     this.clients.set(id, { id, res, topics });
     this.ensureKeepAlive();
@@ -78,6 +90,12 @@ export class EventSseBroadcaster {
     return id;
   }
 
+  /** Returns the normalized topic filter for a client, or null if unknown. */
+  public getClientTopics(id: string): string[] | null {
+    const client = this.clients.get(id);
+    return client ? Array.from(client.topics) : null;
+  }
+
   removeClient(id: string): void {
     if (this.clients.delete(id)) {
       logger.info("sse client disconnected", { clientId: id });
@@ -88,12 +106,20 @@ export class EventSseBroadcaster {
     }
   }
 
+  /** Returns the ids of all currently connected clients (for diagnostics/tests). */
+  public getClientIds(): string[] {
+    return Array.from(this.clients.keys());
+  }
+
   /**
    * Sends a contract event to every client whose topic filter matches (or
    * that has no filter). Mirrors EventWebSocketServer.broadcastEvent's topic
    * derivation and matching rules for behavioral parity between channels.
    */
   broadcast(event: ContractEvent): number {
+    // Snapshot the client list so a client removed mid-broadcast (e.g. a
+    // throwing write) can't mutate the map while we iterate it.
+    const clients = Array.from(this.clients.values());
     const eventType = event.topic[0];
     const notificationTopic = `notification:events:${String(eventType).toUpperCase()}`;
 
@@ -109,9 +135,11 @@ export class EventSseBroadcaster {
     }
 
     const frame = `event: ${String(eventType).toLowerCase()}\ndata: ${payload}\n\n`;
+    // Note: writes are synchronous and non-blocking; a slow client that
+    // returns false from write() (backpressure) must not stall the loop.
 
     let count = 0;
-    for (const client of this.clients.values()) {
+    for (const client of clients) {
       if (client.topics.size > 0 && !this.matches(client.topics, notificationTopic)) {
         continue;
       }
@@ -119,11 +147,15 @@ export class EventSseBroadcaster {
         client.res.write(frame);
         count++;
       } catch (err) {
+        // A throwing write means the socket is gone; drop the client.
         logger.warn("failed to write sse event", {
           clientId: client.id,
           eventId: event.id,
           err,
         });
+        // A client that can no longer be written to is dead; drop it so it
+        // doesn't linger in the map and leak memory.
+        this.removeClient(client.id);
       }
     }
 
@@ -144,21 +176,35 @@ export class EventSseBroadcaster {
     return false;
   }
 
+  /** Exposed for tests: topic matching semantics. */
+  public matchesTopic(topics: string[], notificationTopic: string): boolean {
+    return this.matches(new Set(topics), notificationTopic);
+  }
+
   private ensureKeepAlive(): void {
     if (this.keepAliveInterval) return;
     this.keepAliveInterval = setInterval(() => {
-      for (const client of this.clients.values()) {
+      for (const client of Array.from(this.clients.values())) {
         try {
           client.res.write(": keep-alive\n\n");
         } catch {
           this.removeClient(client.id);
         }
       }
-    }, KEEPALIVE_INTERVAL_MS);
+    }, this.keepAliveMs);
+    // Don't keep the process alive solely for heartbeat frames.
+    if (typeof this.keepAliveInterval.unref === "function") {
+      this.keepAliveInterval.unref();
+    }
   }
 
   public getActiveConnectionCount(): number {
     return this.clients.size;
+  }
+
+  /** Exposed for tests: whether the heartbeat interval is currently running. */
+  public isKeepAliveRunning(): boolean {
+    return this.keepAliveInterval !== null;
   }
 
   public stop(): void {
@@ -166,7 +212,7 @@ export class EventSseBroadcaster {
       clearInterval(this.keepAliveInterval);
       this.keepAliveInterval = null;
     }
-    for (const client of this.clients.values()) {
+    for (const client of Array.from(this.clients.values())) {
       try {
         client.res.end();
       } catch {

@@ -43,6 +43,42 @@ export interface ConsecutiveMissResetEvent {
 
 const logger = createLogger("recurring-indexer");
 
+/** Bounds of a page, applied by storage before results are materialised. */
+export interface RecurringPageRequest {
+  /** Start index; only a fallback when `afterId` is given and still exists. */
+  readonly offset: number;
+  readonly limit: number;
+  /** Start right after this payment ID (cursor pagination). */
+  readonly afterId?: string;
+}
+
+export interface RecurringPage {
+  readonly items: NormalizedRecurringPayment[];
+  /** Number of payments matching the filter, across all pages. */
+  readonly total: number;
+  /** Resolved start index of `items`. */
+  readonly offset: number;
+}
+
+function matchesFilter(
+  p: NormalizedRecurringPayment,
+  filter?: RecurringFilter,
+): boolean {
+  if (!filter) return true;
+  if (filter.contractId && p.metadata.contractId !== filter.contractId) return false;
+  if (filter.status && p.status !== filter.status) return false;
+  if (filter.proposer && p.proposer !== filter.proposer) return false;
+  if (filter.recipient && p.recipient !== filter.recipient) return false;
+  if (filter.token && p.token !== filter.token) return false;
+  if (filter.minPaymentLedger !== undefined && p.nextPaymentLedger < filter.minPaymentLedger) return false;
+  if (filter.maxPaymentLedger !== undefined && p.nextPaymentLedger > filter.maxPaymentLedger) return false;
+  if (filter.dueByLedger !== undefined) {
+    const effectiveLedger = Math.max(p.nextPaymentLedger, p.retryNextLedger ?? 0);
+    if (p.status === RecurringStatus.CANCELLED || effectiveLedger > filter.dueByLedger) return false;
+  }
+  return true;
+}
+
 /**
  * Storage adapter interface for recurring payments.
  * Implement this to connect to your persistence layer.
@@ -50,6 +86,11 @@ const logger = createLogger("recurring-indexer");
 export interface RecurringStorageAdapter {
   /** Get all recurring payments (optionally filtered) */
   getAll(filter?: RecurringFilter): Promise<NormalizedRecurringPayment[]>;
+  /** Get one page of matching payments, in the same order as `getAll` */
+  getPage(
+    filter: RecurringFilter | undefined,
+    page: RecurringPageRequest,
+  ): Promise<RecurringPage>;
   /** Get a single recurring payment by ID */
   getById(paymentId: string): Promise<NormalizedRecurringPayment | null>;
   /** Save or update a recurring payment */
@@ -73,39 +114,34 @@ export class MemoryRecurringStorageAdapter implements RecurringStorageAdapter {
   async getAll(
     filter?: RecurringFilter,
   ): Promise<NormalizedRecurringPayment[]> {
-    let payments = Array.from(this.payments.values());
+    return Array.from(this.payments.values()).filter((p) => matchesFilter(p, filter));
+  }
 
-    if (filter) {
-      if (filter.contractId) {
-        payments = payments.filter(
-          (p) => p.metadata.contractId === filter.contractId,
-        );
+  async getPage(
+    filter: RecurringFilter | undefined,
+    { offset, limit, afterId }: RecurringPageRequest,
+  ): Promise<RecurringPage> {
+    // Single pass that only retains the candidate windows: one starting at
+    // `offset`, and one starting right after `afterId` if it is encountered.
+    const byOffset: NormalizedRecurringPayment[] = [];
+    const afterCursor: NormalizedRecurringPayment[] = [];
+    let cursorStart = -1;
+    let total = 0;
+
+    for (const payment of this.payments.values()) {
+      if (!matchesFilter(payment, filter)) continue;
+      if (cursorStart !== -1) {
+        if (afterCursor.length < limit) afterCursor.push(payment);
+      } else if (afterId !== undefined && payment.paymentId === afterId) {
+        cursorStart = total + 1;
       }
-      if (filter.status) {
-        payments = payments.filter((p) => p.status === filter.status);
-      }
-      if (filter.proposer) {
-        payments = payments.filter((p) => p.proposer === filter.proposer);
-      }
-      if (filter.recipient) {
-        payments = payments.filter((p) => p.recipient === filter.recipient);
-      }
-      if (filter.token) {
-        payments = payments.filter((p) => p.token === filter.token);
-      }
-      if (filter.minPaymentLedger !== undefined) {
-        payments = payments.filter(
-          (p) => p.nextPaymentLedger >= filter.minPaymentLedger!,
-        );
-      }
-      if (filter.maxPaymentLedger !== undefined) {
-        payments = payments.filter(
-          (p) => p.nextPaymentLedger <= filter.maxPaymentLedger!,
-        );
-      }
+      if (total >= offset && byOffset.length < limit) byOffset.push(payment);
+      total++;
     }
 
-    return payments;
+    return cursorStart !== -1
+      ? { items: afterCursor, total, offset: cursorStart }
+      : { items: byOffset, total, offset };
   }
 
   async getById(paymentId: string): Promise<NormalizedRecurringPayment | null> {
@@ -509,7 +545,7 @@ export class RecurringIndexerService {
    */
   public async getPayments(
     filter?: RecurringFilter,
-    pagination?: { offset: number; limit: number },
+    pagination?: RecurringPageRequest,
     currentLedger?: number,
   ): Promise<{
     items: NormalizedRecurringPayment[];
@@ -517,11 +553,17 @@ export class RecurringIndexerService {
     offset: number;
     limit: number;
   }> {
-    let all = await this.storage.getAll(filter);
+    const limit = pagination?.limit ?? 50;
+    const page = await this.storage.getPage(filter, {
+      offset: pagination?.offset ?? 0,
+      limit,
+      afterId: pagination?.afterId,
+    });
+    let items = page.items;
 
     // Enrich payments with computed status if current ledger is provided
     if (currentLedger !== undefined) {
-      all = all.map((payment) => {
+      items = items.map((payment) => {
         // Calculate computed fields based on current ledger
         const interval = payment.intervalLedgers;
 
@@ -554,14 +596,7 @@ export class RecurringIndexerService {
       });
     }
 
-    const offset = pagination?.offset ?? 0;
-    const limit = pagination?.limit ?? 50;
-    return {
-      items: all.slice(offset, offset + limit),
-      total: all.length,
-      offset,
-      limit,
-    };
+    return { items, total: page.total, offset: page.offset, limit };
   }
 
   /**
@@ -587,14 +622,17 @@ export class RecurringIndexerService {
   public async getDuePaymentsAtLedger(
     currentLedger: number,
   ): Promise<NormalizedRecurringPayment[]> {
-    const all = await this.storage.getAll();
-    return all.filter((payment) => {
-      const effectiveLedger = Math.max(
-        payment.nextPaymentLedger,
-        payment.retryNextLedger ?? 0,
-      );
-      return payment.status !== RecurringStatus.CANCELLED && effectiveLedger <= currentLedger;
-    });
+    return this.storage.getAll({ dueByLedger: currentLedger });
+  }
+
+  /**
+   * Get one page of the payments ready for execution at a specific ledger.
+   */
+  public async getDuePaymentsPage(
+    currentLedger: number,
+    page: RecurringPageRequest,
+  ): Promise<RecurringPage> {
+    return this.storage.getPage({ dueByLedger: currentLedger }, page);
   }
 
   /**

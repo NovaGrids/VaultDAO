@@ -4,9 +4,17 @@ import { useEffect, useRef } from 'react';
  * Hook to trap focus within a modal or dialog
  * Ensures keyboard navigation stays within the component
  */
-export function useFocusTrap<T extends HTMLElement>(isActive: boolean) {
+export function useFocusTrap<T extends HTMLElement>(
+  isActive: boolean,
+  onEscape?: () => void
+) {
   const elementRef = useRef<T>(null);
   const previouslyFocusedElement = useRef<HTMLElement | null>(null);
+  const onEscapeRef = useRef(onEscape);
+
+  useEffect(() => {
+    onEscapeRef.current = onEscape;
+  }, [onEscape]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -40,6 +48,15 @@ export function useFocusTrap<T extends HTMLElement>(isActive: boolean) {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (onEscapeRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          onEscapeRef.current();
+        }
+        return;
+      }
+
       if (event.key !== 'Tab') return;
 
       const focusableElements = getFocusableElements();
@@ -68,11 +85,13 @@ export function useFocusTrap<T extends HTMLElement>(isActive: boolean) {
 
     return () => {
       element.removeEventListener('keydown', handleKeyDown);
-      
+
       // Restore focus to the previously focused element
-      if (previouslyFocusedElement.current) {
-        previouslyFocusedElement.current.focus();
+      const previous = previouslyFocusedElement.current;
+      if (previous && typeof previous.focus === 'function' && document.contains(previous)) {
+        previous.focus();
       }
+      previouslyFocusedElement.current = null;
     };
   }, [isActive]);
 

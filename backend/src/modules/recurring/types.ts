@@ -190,6 +190,8 @@ export interface RecurringFilter {
   readonly token?: string;
   readonly minPaymentLedger?: number;
   readonly maxPaymentLedger?: number;
+  /** Not cancelled, and executable (including retry backoff) by this ledger. */
+  readonly dueByLedger?: number;
 }
 
 /**

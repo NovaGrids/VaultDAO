@@ -347,14 +347,16 @@ fn calculate_impact_score(
     }
 }
 
+#[cfg(test)]
+mod test_multitoken_swap;
 // Test modules. Every src/test*.rs file must be declared here: CI runs
 // scripts/check_test_modules.sh and fails on undeclared files. Modules that no
 // longer compile against the current API live in src/quarantine/ (not compiled)
 // and individual failing tests are #[ignore]d; both are tracked in
 // docs/reference/TESTING.md.
 //
-// Truly disabled modules (e.g. test_rejection_slashing, test_voting_deadline,
-// test_retry, test_pending_reservations) are intentionally not declared here;
+// Truly disabled modules (e.g. test_rejection_slashing,
+// test_pending_reservations) are intentionally not declared here;
 // see docs/reference/TESTING.md for their status.
 #[cfg(test)]
 mod test_escrow_mutual_consent;
@@ -373,6 +375,8 @@ mod test;
 mod test_amendment_diff;
 #[cfg(test)]
 mod test_amendment_limits;
+#[cfg(test)]
+mod test_proposal_amendment;
 #[cfg(test)]
 mod test_attachments;
 #[cfg(test)]
@@ -414,15 +418,21 @@ mod test_fees;
 #[cfg(test)]
 mod test_hooks;
 #[cfg(test)]
+mod test_gas_price_oracle;
+#[cfg(test)]
 mod test_insurance_claim_quorum;
+#[cfg(test)]
+mod test_insurance_governance;
+#[cfg(test)]
+mod test_insurance_premium;
+#[cfg(test)]
+mod test_insurance_self_claim;
 #[cfg(test)]
 mod test_merge;
 #[cfg(test)]
 mod test_notification_index_cap;
-// mod test_rejection_slashing;  // unparseable upstream; re-enable once repaired
-// TODO: test module file is corrupted by a bad merge; restore it to re-enable.
-// mod test_rejection_slashing;
-// mod test_rejection_slashing; // file is corrupted on main (unbalanced delimiters), re-enable after repair
+#[cfg(test)]
+mod test_rejection_slashing;
 #[cfg(test)]
 mod test_staking_slashing;
 #[cfg(test)]
@@ -478,7 +488,13 @@ mod test_var_templates;
 #[cfg(test)]
 mod test_vault_template;
 #[cfg(test)]
+mod test_voting_deadline;
+#[cfg(test)]
 mod test_whitelist_proposal;
+#[cfg(test)]
+mod test_governance_config_e2e;
+#[cfg(test)]
+mod test_storage_entry_count;
 
 // ---------------------------------------------------------------------------
 // Property-based invariant suites (proptest)
@@ -512,6 +528,12 @@ mod test_escrow_expiration;
 mod test_escrow_milestone_partial_release;
 #[cfg(test)]
 mod test_escrow_dispute_timeout;
+#[cfg(test)]
+mod test_escrow_dispute_filing_deadline;
+#[cfg(test)]
+mod test_escrow_milestone_verification_event;
+#[cfg(test)]
+mod test_fee_cache;
 #[cfg(test)]
 mod test_escrow_expiry_precedence;
 #[cfg(test)]
@@ -553,8 +575,6 @@ mod test_pause_circuit_breaker;
 #[cfg(test)]
 mod test_pending_reservations;
 #[cfg(test)]
-mod test_proposal_expiration;
-#[cfg(test)]
 mod test_proposal_management;
 #[cfg(test)]
 mod test_proposal_ttl_extension_on_read;
@@ -562,6 +582,8 @@ mod test_proposal_ttl_extension_on_read;
 mod test_rbac_consistency;
 #[cfg(test)]
 mod test_recovery_role_revocation;
+#[cfg(test)]
+mod test_recovery_security_1702;
 #[cfg(test)]
 mod test_recovery_expiry;
 #[cfg(test)]
@@ -581,7 +603,11 @@ mod test_regressions;
 #[cfg(test)]
 mod test_remove_signer_privileges;
 #[cfg(test)]
+mod test_retry;
+#[cfg(test)]
 mod test_staking;
+#[cfg(test)]
+mod test_staking_slash_appeals_window;
 #[cfg(test)]
 mod test_stream_autocomplete;
 #[cfg(test)]
@@ -632,6 +658,10 @@ mod test_active_config_change;
 mod test_time_weighted_lock_token;
 #[cfg(test)]
 mod test_token_insurance;
+#[cfg(test)]
+mod test_token_limits;
+#[cfg(test)]
+mod test_treasurer_pause_recurring;
 #[cfg(test)]
 mod test_velocity_warning;
 #[cfg(test)]

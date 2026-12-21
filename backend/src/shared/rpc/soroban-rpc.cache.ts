@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { TaggedCacheAdapter } from "../cache/cache.adapter.js";
 import type { SorobanRpcClient } from "./soroban-rpc.client.js";
+import { createLogger } from "../logging/logger.js";
+
+const logger = createLogger("soroban-rpc-cache");
 
 /**
  * Lightweight cache wrapper for SorobanRpcClient implementing
@@ -77,6 +80,11 @@ export class SorobanRpcCache {
       try {
         const val = await fetchFn();
         return val;
+      } catch (err) {
+        // Nobody awaits this promise: swallow the failure (the next read
+        // retries) so it cannot surface as an unhandled rejection.
+        logger.warn("background revalidation failed", { key, err });
+        return undefined;
       } finally {
         this.inFlight.delete(key);
       }

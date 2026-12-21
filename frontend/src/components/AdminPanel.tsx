@@ -10,6 +10,10 @@ import ConfirmationModal from './modals/ConfirmationModal';
 import ReadinessWarning from './ReadinessWarning';
 import SignerParticipationHeatmap from './SignerParticipationHeatmap';
 
+export const ADMIN_ROLE = 2;
+export const SIGNER_ROLE = 1;
+export const VIEWER_ROLE = 0;
+
 interface AdminPanelProps {
   vaultConfig: VaultConfig | null;
   onConfigUpdated: () => Promise<void> | void;
@@ -37,7 +41,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
   );
 
   const threshold = vaultConfig?.threshold ?? 0;
-  const isAdmin = vaultConfig?.currentUserRole === 2;
+  const isAdmin = vaultConfig?.currentUserRole === ADMIN_ROLE;
 
   const validateSignerAddress = (address: string): boolean => {
     try {
@@ -67,6 +71,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
   };
 
   const handleAddSignerClick = () => {
+    if (!isAdmin) {
+      setFormError('Admin access required.');
+      notify('config_updated', 'Admin access required.', 'error');
+      return;
+    }
+
     const normalizedAddress = newSignerAddress.trim().toUpperCase();
     const validationError = validateAddSigner(normalizedAddress);
 
@@ -81,6 +91,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
   };
 
   const handleRemoveSignerClick = (signerAddress: string) => {
+    if (!isAdmin) {
+      setFormError('Admin access required.');
+      notify('config_updated', 'Admin access required.', 'error');
+      return;
+    }
+
     if (signerAddresses.length - 1 < threshold) {
       const message =
         `Cannot remove signer. Removing this signer would make threshold ${threshold} unreachable with ${signerAddresses.length - 1} signer(s).`;
@@ -94,6 +110,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
   };
 
   const handleUpdateThresholdClick = () => {
+    if (!isAdmin) {
+      setFormError('Admin access required.');
+      notify('config_updated', 'Admin access required.', 'error');
+      return;
+    }
+
     const parsedThreshold = Number.parseInt(newThreshold, 10);
     const validationError = validateThreshold(parsedThreshold);
 
@@ -116,6 +138,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
 
   const executeAction = async () => {
     if (!pendingAction) return;
+
+    if (!isAdmin) {
+      notify('config_updated', 'Admin access required.', 'error');
+      setPendingAction(null);
+      return;
+    }
 
     const { ready, message } = checkReady();
     if (!ready) {
@@ -200,7 +228,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
             <button
               type="button"
               onClick={handleAddSignerClick}
-              disabled={isBusy || !newSignerAddress.trim()}
+              disabled={isBusy || !isAdmin || !newSignerAddress.trim()}
               className="w-full md:w-auto px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white font-medium min-h-[44px]"
             >
               Add Signer
@@ -226,7 +254,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
             <button
               type="button"
               onClick={handleUpdateThresholdClick}
-              disabled={isBusy || !newThreshold.trim()}
+              disabled={isBusy || !isAdmin || !newThreshold.trim()}
               className="w-full md:w-auto px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white font-medium min-h-[44px]"
             >
               Update Threshold
@@ -274,7 +302,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ vaultConfig, onConfigUpdated })
                   <button
                     type="button"
                     onClick={() => handleRemoveSignerClick(signerAddress)}
-                    disabled={isBusy}
+                    disabled={isBusy || !isAdmin}
                     className="px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white text-sm font-medium min-h-[44px]"
                   >
                     Remove
