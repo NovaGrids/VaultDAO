@@ -118,6 +118,18 @@ export function getTransactionsController(
       });
       return;
     }
+    if (
+      minAmount !== undefined &&
+      maxAmount !== undefined &&
+      BigInt(minAmount) > BigInt(maxAmount)
+    ) {
+      error(response, {
+        message: "minAmount must be less than or equal to maxAmount",
+        status: 400,
+        code: ErrorCode.BAD_REQUEST,
+      });
+      return;
+    }
 
     try {
       const contractId =
