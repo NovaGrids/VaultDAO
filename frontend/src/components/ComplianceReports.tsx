@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useEffectEvent } from 'react';
 import { FileText, Download, Calendar, Eye, CheckSquare, X, Table, Clock, Trash2, Mail } from 'lucide-react';
 import { generateSOC2Report, generateISO27001Report } from '../utils/reportGenerator';
 import { exportCompliancePDF, exportComplianceCSV } from '../utils/reportExport';
@@ -162,10 +162,6 @@ const ComplianceReports: React.FC = () => {
     );
   };
 
-  useEffect(() => {
-    fetchAuditData();
-  }, []);
-
   const fetchAuditData = async () => {
     setLoading(true);
     try {
@@ -179,6 +175,16 @@ const ComplianceReports: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // Load once on mount; the event wrapper always calls the latest fetcher
+  // (useVaultContract returns a new function every render).
+  const loadInitialAuditData = useEffectEvent(() => {
+    fetchAuditData();
+  });
+
+  useEffect(() => {
+    loadInitialAuditData();
+  }, []);
 
   const handleTypeChange = (type: ReportType) => {
     setConfig(prev => ({

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Check, ShieldAlert } from 'lucide-react';
 // import axe from 'axe-core';
 
@@ -16,7 +16,7 @@ export function AccessibilityAuditPanel() {
   const [running, setRunning] = useState(false);
 
   // In a real env, axe-core runs here. 
-  const runAudit = async () => {
+  const runAudit = useCallback(async () => {
     setRunning(true);
     try {
       const axe = (await import('axe-core')).default;
@@ -27,13 +27,13 @@ export function AccessibilityAuditPanel() {
     } finally {
       setRunning(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
       runAudit();
     }
-  }, []);
+  }, [runAudit]);
 
   if (process.env.NODE_ENV !== 'development') {
     return null; // Don't render in production

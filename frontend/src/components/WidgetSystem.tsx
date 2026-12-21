@@ -16,22 +16,22 @@ const WidgetSystem: React.FC<WidgetSystemProps> = ({ onWidgetAdd, onWidgetRemove
   const [selectedWidget, setSelectedWidget] = useState<InstalledWidget | null>(null);
   const [showConfig, setShowConfig] = useState(false);
 
-  useEffect(() => {
-    loadInstalledWidgets();
-  }, []);
-
-  const loadInstalledWidgets = () => {
+  const loadInstalledWidgets = useCallback(() => {
     const stored = localStorage.getItem('vaultdao-installed-widgets');
     if (stored) {
       const widgets: InstalledWidget[] = JSON.parse(stored);
       setInstalledWidgets(widgets.filter((w) => isValidWidgetId(w.id)));
     }
-  };
+  }, []);
 
-  const saveInstalledWidgets = (widgets: InstalledWidget[]) => {
+  useEffect(() => {
+    loadInstalledWidgets();
+  }, [loadInstalledWidgets]);
+
+  const saveInstalledWidgets = useCallback((widgets: InstalledWidget[]) => {
     localStorage.setItem('vaultdao-installed-widgets', JSON.stringify(widgets));
     setInstalledWidgets(widgets);
-  };
+  }, []);
 
   const installWidget = useCallback((manifest: WidgetManifest) => {
     if (!isValidWidgetId(manifest.metadata.id)) return;
@@ -50,7 +50,7 @@ const WidgetSystem: React.FC<WidgetSystemProps> = ({ onWidgetAdd, onWidgetRemove
     saveInstalledWidgets(updated);
     onWidgetAdd?.(newWidget);
     setShowMarketplace(false);
-  }, [installedWidgets, onWidgetAdd]);
+  }, [installedWidgets, onWidgetAdd, saveInstalledWidgets]);
 
   const uninstallWidget = (widgetId: string) => {
     const updated = installedWidgets.filter(w => w.id !== widgetId);

@@ -122,20 +122,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Update presence when page visibility changes
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        updatePresence('away');
-      } else {
-        updatePresence('online');
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, []);
-
   // Subscribe to specific message type
   const subscribe = useCallback(<T,>(type: string, handler: (data: T) => void) => {
     if (!wsClient.current) {
@@ -166,6 +152,20 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       timestamp: Date.now(),
     });
   }, []);
+
+  // Update presence when page visibility changes
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        updatePresence('away');
+      } else {
+        updatePresence('online');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [updatePresence]);
 
   // Deduplication helper: returns true the first time an id is seen
   const trackEvent = useCallback((id: string): boolean => {

@@ -2,6 +2,7 @@
  * Search utilities: fuzzy search (Fuse.js), highlight, export, localStorage for history/saved searches.
  */
 import Fuse from "fuse.js";
+import type { FilterValue } from "../components/SearchFilters";
 
 const SEARCH_HISTORY_KEY = "vaultdao_search_history";
 const SAVED_SEARCHES_KEY = "vaultdao_saved_searches";
@@ -239,29 +240,40 @@ export function getSearchSuggestions(
   return out;
 }
 
+/** Path segments that would let a URL key reach Object.prototype. */
+const UNSAFE_PATH_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+/** True for a non-null, non-array, non-Date object whose keys can be walked. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Date)
+  );
+}
+
 /**
  * Serialize a filter object to URLSearchParams.
  * Handles strings, numbers, booleans, and arrays of strings.
  * Nested objects like dateRange and amountRange are flattened with dots.
  */
-export function filtersToSearchParams(
-  filters: Record<string, any>,
-): URLSearchParams {
+export function filtersToSearchParams(filters: object): URLSearchParams {
   const params = new URLSearchParams();
 
-  const flatten = (obj: Record<string, any>, prefix = "") => {
+  const flatten = (obj: Record<string, unknown>, prefix = "") => {
     for (const [key, value] of Object.entries(obj)) {
       const fullKey = prefix ? `${prefix}.${key}` : key;
 
       if (value == null || value === "") continue;
 
       if (Array.isArray(value)) {
-        value.forEach((v) => {
+        value.forEach((v: unknown) => {
           if (v != null && v !== "") {
             params.append(fullKey, String(v));
           }
         });
-      } else if (typeof value === "object" && !(value instanceof Date)) {
+      } else if (isPlainObject(value)) {
         flatten(value, fullKey);
       } else {
         params.set(fullKey, String(value));
@@ -269,27 +281,37 @@ export function filtersToSearchParams(
     }
   };
 
-  flatten(filters);
+  flatten(filters as Record<string, unknown>);
   return params;
 }
 
 /**
  * Deserialize URLSearchParams back into a filter object based on a default template.
+ * The URL is untrusted input: each value is coerced to the type of its default
+ * and keys are only created as nested objects along the given path.
  */
-export function searchParamsToFilters<T extends Record<string, any>>(
+export function searchParamsToFilters<T extends object>(
   params: URLSearchParams,
   defaults: T,
 ): T {
   const result = JSON.parse(JSON.stringify(defaults)) as T;
 
-  const setPath = (obj: any, path: string[], value: string[]) => {
+  const setPath = (
+    obj: Record<string, unknown>,
+    path: string[],
+    value: string[],
+  ) => {
+    if (path.some((part) => UNSAFE_PATH_KEYS.has(part))) return;
     let current = obj;
     for (let i = 0; i < path.length - 1; i++) {
       const part = path[i];
       if (!(part in current)) {
         current[part] = {};
       }
-      current = current[part];
+      const next = current[part];
+      // A URL key cannot descend through a non-object default (e.g. "search.x").
+      if (!isPlainObject(next)) return;
+      current = next;
     }
 
     const lastPart = path[path.length - 1];
@@ -312,18 +334,24 @@ export function searchParamsToFilters<T extends Record<string, any>>(
   for (const key of keys) {
     const values = params.getAll(key);
     if (values.length > 0) {
-      setPath(result, key.split("."), values);
+      setPath(result as Record<string, unknown>, key.split("."), values);
     }
   }
 
   return result;
 }
 
+/** A value stored in a flat filter record (and so in the URL). */
+export type FilterRecordValue = string | number | string[];
+
+/** Flat filter record used for URL sync, e.g. `{ "amount.min": 5 }`. */
+export type FilterRecord = Record<string, FilterRecordValue>;
+
 /**
  * Specifically convert AdvancedSearch FilterValue[] to a flat object for URL sync.
  */
-export function filterValuesToRecord(values: any[]): Record<string, any> {
-  const obj: Record<string, any> = {};
+export function filterValuesToRecord(values: FilterValue[]): FilterRecord {
+  const obj: FilterRecord = {};
   values.forEach((f) => {
     if (f.type === "text" && f.text != null && f.text !== "")
       obj[f.field] = f.text;
@@ -345,12 +373,14 @@ export function filterValuesToRecord(values: any[]): Record<string, any> {
 
 /**
  * Reconstruct FilterValue[] from a flat object given the base field configs.
+ * The record usually comes from the URL, so values are treated as unknown and
+ * coerced to strings/numbers rather than trusted.
  */
 export function recordToFilterValues(
-  record: Record<string, any>,
+  record: Record<string, unknown>,
   fields: Array<{ key: string; type: string }>,
-): any[] {
-  const result: any[] = [];
+): FilterValue[] {
+  const result: FilterValue[] = [];
   fields.forEach((f) => {
     const key = f.key;
     const type = f.type;

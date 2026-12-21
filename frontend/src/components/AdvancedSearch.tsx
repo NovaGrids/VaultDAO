@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useEffectEvent } from "react";
 import { Search, Mic, MicOff, Download } from "lucide-react";
 import {
   getSearchHistory,
@@ -97,23 +97,22 @@ function AdvancedSearch<T extends Record<string, unknown>>({
     };
   }, []);
 
-  // Sync from URL on mount
-  useEffect(() => {
-    if (!persistenceKey) return;
-
-    const q = searchParams.get(`${persistenceKey}.q`);
+  // Reads the latest URL, query and filter props without making the
+  // URL -> state sync below re-run (and fight the user) on every change.
+  const syncFromUrl = useEffectEvent((key: string) => {
+    const q = searchParams.get(`${key}.q`);
     if (q != null && q !== value) {
       onChange(q);
     }
 
     // Extract filters from params
-    const record: Record<string, any> = {};
-    searchParams.forEach((val: string, key: string) => {
-      if (key.startsWith(`${persistenceKey}.f.`)) {
-        const subKey = key.slice(`${persistenceKey}.f.`.length);
-        if (record[subKey]) {
-          if (Array.isArray(record[subKey])) record[subKey].push(val);
-          else record[subKey] = [record[subKey], val];
+    const record: Record<string, string | string[]> = {};
+    searchParams.forEach((val: string, paramKey: string) => {
+      if (paramKey.startsWith(`${key}.f.`)) {
+        const subKey = paramKey.slice(`${key}.f.`.length);
+        const existing = record[subKey];
+        if (existing) {
+          record[subKey] = Array.isArray(existing) ? [...existing, val] : [existing, val];
         } else {
           record[subKey] = val;
         }
@@ -127,13 +126,24 @@ function AdvancedSearch<T extends Record<string, unknown>>({
     ) {
       onFilterChange(nextFilters);
     }
+  });
+
+  // Sync from URL on mount (and when the persistence key changes)
+  useEffect(() => {
+    if (!persistenceKey) return;
+    syncFromUrl(persistenceKey);
   }, [persistenceKey]);
+
+  // Always build on the current URL so params written elsewhere since the
+  // last query/filter change are not dropped.
+  const getCurrentSearchParams = useEffectEvent(() => searchParams);
 
   // Sync to URL when state changes
   useEffect(() => {
     if (!persistenceKey) return;
 
-    const nextParams = new URLSearchParams(searchParams);
+    const currentParams = getCurrentSearchParams();
+    const nextParams = new URLSearchParams(currentParams);
 
     // Set query
     if (value) nextParams.set(`${persistenceKey}.q`, value);
@@ -153,7 +163,7 @@ function AdvancedSearch<T extends Record<string, unknown>>({
       nextParams.append(`${persistenceKey}.f.${key}`, val);
     });
 
-    if (nextParams.toString() !== searchParams.toString()) {
+    if (nextParams.toString() !== currentParams.toString()) {
       setSearchParams(nextParams, { replace: true });
     }
   }, [value, filterValues, persistenceKey, setSearchParams]);

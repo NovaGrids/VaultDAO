@@ -42,7 +42,7 @@ const ChangeTracker: React.FC<ChangeTrackerProps> = ({ draftId }) => {
 
   // Group changes by user
   const changesByUser = useMemo(() => {
-    const grouped = new Map<string, typeof changes>();
+    const grouped = new Map<string, typeof filteredChanges>();
     filteredChanges.forEach(change => {
       const existing = grouped.get(change.userId) || [];
       grouped.set(change.userId, [...existing, change]);

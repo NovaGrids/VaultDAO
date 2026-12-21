@@ -143,9 +143,12 @@ const Proposals: React.FC = () => {
       tags: [],
     };
     const newFilters = searchParamsToFilters(searchParams, defaults);
-    if (JSON.stringify(newFilters) !== JSON.stringify(activeFilters)) {
-      setActiveFilters(newFilters);
-    }
+    // Compare against the latest state via the updater rather than the
+    // activeFilters captured by this render, so a stale closure can never
+    // overwrite a newer filter change with old URL state.
+    setActiveFilters((prev) =>
+      JSON.stringify(newFilters) === JSON.stringify(prev) ? prev : newFilters
+    );
   }, [searchParams]);
 
   const [newProposalForm, setNewProposalForm] = useState<NewProposalFormData>({
@@ -285,7 +288,7 @@ const Proposals: React.FC = () => {
     return () => {
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [subscribe, updatePresence, notify]);
+  }, [subscribe, updatePresence, notify, trackEvent]);
 
   // Filter proposals by token and other filters
   const filteredProposals = useMemo(() => {

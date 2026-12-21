@@ -48,6 +48,77 @@ const WidgetSandbox: React.FC<WidgetSandboxProps> = ({ widget, onLoad, onError, 
   const { proposals } = useProposals();
   const { getVaultConfig } = useVaultContract();
 
+  const handleWidgetAction = useCallback((payload: Record<string, unknown>, respond: (data: unknown) => void) => {
+    switch (payload.action) {
+      case 'showToast':
+        if (hasPermission(widget.permissions, 'notifications')) {
+          showToast(payload.message as string, (payload.type as any) || 'info');
+          respond({ success: true });
+        } else {
+          respond(permissionDenied('notifications'));
+        }
+        break;
+
+      case 'navigate': {
+        if (!hasPermission(widget.permissions, 'navigation')) {
+          respond(permissionDenied('navigation'));
+          break;
+        }
+        const path = resolveNavigationPath(payload.path);
+        if (!path) {
+          respond({ error: 'invalid_path' });
+          break;
+        }
+        navigate(path);
+        respond({ success: true });
+        break;
+      }
+
+      case 'subscribe':
+        if (!hasPermission(widget.permissions, 'events')) {
+          respond(permissionDenied('events'));
+          break;
+        }
+        setActiveSubscriptions(prev => new Set(prev).add(payload.eventType as WidgetEventType));
+        respond({ success: true });
+        break;
+
+      case 'unsubscribe':
+        setActiveSubscriptions(prev => {
+          const next = new Set(prev);
+          next.delete(payload.eventType as WidgetEventType);
+          return next;
+        });
+        respond({ success: true });
+        break;
+
+      case 'request-permission': {
+        const granted = resolvePermissionRequest(widget, payload.permission, (permission) =>
+          window.confirm(`"${widget.metadata.name}" is requesting the "${permission}" permission. Allow it?`)
+        );
+        respond(granted);
+        break;
+      }
+
+      case 'signTransaction':
+      case 'sign': {
+        if (!hasPermission(widget.permissions, 'wallet')) {
+          respond(permissionDenied('wallet'));
+          break;
+        }
+        const confirmed = window.confirm(
+          `"${widget.metadata.name}" is requesting to sign a transaction. Review and approve it?`
+        );
+        if (!confirmed) {
+          respond({ success: false, error: 'confirmation_declined' });
+          break;
+        }
+        respond({ success: false, error: 'signing_not_exposed' });
+        break;
+      }
+    }
+  }, [widget, showToast, navigate]);
+
   // Handle messages from the widget
   const handleMessage = useCallback(async (event: MessageEvent) => {
     // Basic security check: ensure message is from our iframe
@@ -123,78 +194,7 @@ const WidgetSandbox: React.FC<WidgetSandboxProps> = ({ widget, onLoad, onError, 
       console.error(`[Widget:${widget.id}] Error handling message:`, err);
       respond({ error: (err as Error).message }, 'error');
     }
-  }, [widget, proposals, getVaultConfig, onLoad, onError, onSettingsChange]);
-
-  const handleWidgetAction = (payload: Record<string, unknown>, respond: (data: unknown) => void) => {
-    switch (payload.action) {
-      case 'showToast':
-        if (hasPermission(widget.permissions, 'notifications')) {
-          showToast(payload.message as string, (payload.type as any) || 'info');
-          respond({ success: true });
-        } else {
-          respond(permissionDenied('notifications'));
-        }
-        break;
-
-      case 'navigate': {
-        if (!hasPermission(widget.permissions, 'navigation')) {
-          respond(permissionDenied('navigation'));
-          break;
-        }
-        const path = resolveNavigationPath(payload.path);
-        if (!path) {
-          respond({ error: 'invalid_path' });
-          break;
-        }
-        navigate(path);
-        respond({ success: true });
-        break;
-      }
-
-      case 'subscribe':
-        if (!hasPermission(widget.permissions, 'events')) {
-          respond(permissionDenied('events'));
-          break;
-        }
-        setActiveSubscriptions(prev => new Set(prev).add(payload.eventType as WidgetEventType));
-        respond({ success: true });
-        break;
-
-      case 'unsubscribe':
-        setActiveSubscriptions(prev => {
-          const next = new Set(prev);
-          next.delete(payload.eventType as WidgetEventType);
-          return next;
-        });
-        respond({ success: true });
-        break;
-
-      case 'request-permission': {
-        const granted = resolvePermissionRequest(widget, payload.permission, (permission) =>
-          window.confirm(`"${widget.metadata.name}" is requesting the "${permission}" permission. Allow it?`)
-        );
-        respond(granted);
-        break;
-      }
-
-      case 'signTransaction':
-      case 'sign': {
-        if (!hasPermission(widget.permissions, 'wallet')) {
-          respond(permissionDenied('wallet'));
-          break;
-        }
-        const confirmed = window.confirm(
-          `"${widget.metadata.name}" is requesting to sign a transaction. Review and approve it?`
-        );
-        if (!confirmed) {
-          respond({ success: false, error: 'confirmation_declined' });
-          break;
-        }
-        respond({ success: false, error: 'signing_not_exposed' });
-        break;
-      }
-    }
-  };
+  }, [widget, proposals, getVaultConfig, onLoad, onError, onSettingsChange, handleWidgetAction]);
 
   // Watch for proposal changes to fire events. Only proposals with an id above
   // the highest one already seen are emitted, so refetches do not re-fire.
@@ -226,20 +226,21 @@ const WidgetSandbox: React.FC<WidgetSandboxProps> = ({ widget, onLoad, onError, 
     return () => window.removeEventListener('message', handleMessage);
   }, [handleMessage]);
 
-  const loadWidget = () => {
+  const widgetId = widget.id;
+  const loadWidget = useCallback(() => {
     if (!iframeRef.current) return;
-    if (!isValidWidgetId(widget.id)) {
+    if (!isValidWidgetId(widgetId)) {
       setError('This widget has an invalid id and cannot be loaded.');
       return;
     }
 
-    const blob = new Blob([buildWidgetSandboxHtml(widget.id)], { type: 'text/html' });
+    const blob = new Blob([buildWidgetSandboxHtml(widgetId)], { type: 'text/html' });
     iframeRef.current.src = URL.createObjectURL(blob);
-  };
+  }, [widgetId]);
 
   useEffect(() => {
     loadWidget();
-  }, [widget.id]);
+  }, [loadWidget]);
 
   if (error) {
     return (
