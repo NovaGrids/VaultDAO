@@ -1,6 +1,8 @@
-import { getTracer, Format } from './jaeger-tracer';
+import { getTracer as defaultGetTracer, Format } from './jaeger-tracer.js';
 
 export class TracerUtil {
+  // Overridable for tests.
+  static getTracer: () => any = defaultGetTracer;
   /**
    * Propagate trace context to async operations
    */
@@ -19,7 +21,7 @@ export class TracerUtil {
     traceContext: any,
     operationName: string,
   ) {
-    const tracer = getTracer();
+    const tracer = TracerUtil.getTracer();
     return tracer.startSpan(operationName, {
       childOf: traceContext,
     });
@@ -29,7 +31,7 @@ export class TracerUtil {
    * Inject trace context into headers for HTTP calls
    */
   static injectTraceContext(span: any): Record<string, string> {
-    const tracer = getTracer();
+    const tracer = TracerUtil.getTracer();
     const headers: Record<string, string> = {};
 
     tracer.inject(span.context(), Format.HTTP_HEADERS, headers);
@@ -41,7 +43,7 @@ export class TracerUtil {
    * Extract trace context from HTTP headers
    */
   static extractTraceContext(headers: Record<string, string>) {
-    const tracer = getTracer();
+    const tracer = TracerUtil.getTracer();
     return tracer.extract(Format.HTTP_HEADERS, headers);
   }
 
@@ -53,7 +55,7 @@ export class TracerUtil {
     fn: (span: any) => Promise<T>,
     parentSpan?: any,
   ): Promise<T> {
-    const tracer = getTracer();
+    const tracer = TracerUtil.getTracer();
     const span = tracer.startSpan(operationName, {
       childOf: parentSpan,
     });
@@ -82,7 +84,7 @@ export class TracerUtil {
     fn: (span: any) => T,
     parentSpan?: any,
   ): T {
-    const tracer = getTracer();
+    const tracer = TracerUtil.getTracer();
     const span = tracer.startSpan(operationName, {
       childOf: parentSpan,
     });

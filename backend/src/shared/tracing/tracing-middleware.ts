@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { getTracer, Format } from './jaeger-tracer';
-import { v4 as uuidv4 } from 'uuid';
+import { getTracer as defaultGetTracer, Format } from './jaeger-tracer.js';
+import { randomUUID } from 'node:crypto';
 
 export const TRACE_ID_HEADER = 'x-trace-id';
 export const SPAN_ID_HEADER = 'x-span-id';
@@ -16,81 +16,133 @@ declare global {
   }
 }
 
-export function tracingMiddleware() {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const tracer = getTracer();
+type TracerLike = {
+  extract: (...args: any[]) => any;
+  startSpan: (...args: any[]) => any;
+  inject?: (...args: any[]) => any;
+};
 
-    // Extract trace context from incoming request headers
-    let traceId = req.get(TRACE_ID_HEADER);
-    if (!traceId) {
-      traceId = uuidv4();
+type TracingMiddlewareOptions = {
+  getTracer?: () => TracerLike;
+  enabled?: boolean;
+};
+
+const SENSITIVE_HEADER_KEYS = new Set([
+  'authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'api-key',
+  'x-auth-token',
+]);
+
+function sanitizeHeaders(headers: Request['headers']): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (!SENSITIVE_HEADER_KEYS.has(key.toLowerCase())) {
+      sanitized[key] = value;
     }
+  }
+  return sanitized;
+}
+
+function ensureTraceId(raw: string | undefined): string {
+  if (raw && raw.trim().length > 0) return raw;
+  return typeof randomUUID === 'function'
+    ? randomUUID()
+    : `trace-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function tracingMiddleware(options: TracingMiddlewareOptions = {}) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const traceId = ensureTraceId(req.get(TRACE_ID_HEADER));
     req.traceId = traceId;
-
-    // Create a new span for this request
-    const spanContext = tracer.extract(Format.HTTP_HEADERS, req.headers);
-    const span = tracer.startSpan(`${req.method} ${req.path}`, {
-      childOf: spanContext || undefined,
-      tags: {
-        'http.method': req.method,
-        'http.url': req.url,
-        'http.target': req.path,
-        'span.kind': 'server',
-        'component': 'express',
-        'trace.id': traceId,
-      },
-    });
-
-    req.spanId = span.getTraceId();
-    req.span = span;
-
-    // Add trace ID to response headers
     res.setHeader(TRACE_ID_HEADER, traceId);
-    res.setHeader(SPAN_ID_HEADER, span.getSpanId());
 
-    // Handle response
-    const originalSend = res.send;
-    res.send = function (data: any) {
-      span.setTag('http.status_code', res.statusCode);
-      span.setTag('http.status_class', `${Math.floor(res.statusCode / 100)}xx`);
+    const enabled = options.enabled ?? process.env.TRACING_ENABLED !== 'false';
+    const getTracer = options.getTracer ?? defaultGetTracer;
 
-      if (res.statusCode >= 400) {
-        span.setTag('error', true);
+    let tracer: TracerLike | null = null;
+    if (enabled) {
+      try {
+        tracer = getTracer();
+      } catch {
+        tracer = null;
+      }
+    }
+
+    if (!tracer) {
+      return next();
+    }
+
+    try {
+      // Extract trace context from incoming request headers (sensitive headers omitted)
+      const spanContext = tracer.extract(Format.HTTP_HEADERS, sanitizeHeaders(req.headers));
+      const span = tracer.startSpan(`${req.method} ${req.path}`, {
+        childOf: spanContext || undefined,
+        tags: {
+          'http.method': req.method,
+          'http.route': req.path,
+          'http.target': req.path,
+          'span.kind': 'server',
+          'component': 'express',
+          'trace.id': traceId,
+        },
+      });
+
+      req.spanId = typeof span.getTraceId === 'function' ? span.getTraceId() : undefined;
+      req.span = span;
+      if (typeof span.getSpanId === 'function') {
+        res.setHeader(SPAN_ID_HEADER, span.getSpanId());
       }
 
-      span.finish();
-
-      return originalSend.call(this, data);
-    };
-
-    // Handle errors
-    const originalJson = res.json;
-    res.json = function (data: any) {
-      span.setTag('http.status_code', res.statusCode);
-      span.setTag('http.status_class', `${Math.floor(res.statusCode / 100)}xx`);
-
-      if (res.statusCode >= 400) {
-        span.setTag('error', true);
-        if (data?.error) {
-          span.log({
-            event: 'error',
-            message: data.error,
-            'error.kind': data.code,
-          });
+      let finished = false;
+      const finishSpan = (data?: any) => {
+        if (finished) return;
+        finished = true;
+        try {
+          span.setTag('http.status_code', res.statusCode);
+          span.setTag('http.status_class', `${Math.floor(res.statusCode / 100)}xx`);
+          if (res.statusCode >= 400) {
+            span.setTag('error', true);
+            if (data && typeof data === 'object' && 'error' in data) {
+              span.log({
+                event: 'error',
+                message: (data as any).error,
+                'error.kind': (data as any).code,
+              });
+            }
+          }
+          span.finish();
+        } catch {
+          // Tracing failures must not break the request.
         }
-      }
+      };
 
-      span.finish();
+      // Handle response
+      const originalSend = res.send.bind(res);
+      res.send = function (data: any) {
+        finishSpan(data);
+        return originalSend(data);
+      };
 
-      return originalJson.call(this, data);
-    };
+      // Handle errors
+      const originalJson = res.json.bind(res);
+      res.json = function (data: any) {
+        finishSpan(data);
+        return originalJson(data);
+      };
 
-    // Log request details
-    console.log(
-      `[${traceId}] ${req.method} ${req.path}`,
-    );
+      res.on('finish', () => {
+        finishSpan();
+      });
 
-    next();
+      console.log(`[${traceId}] ${req.method} ${req.path}`);
+      return next();
+    } catch {
+      // Tracing failures must not block requests.
+      return next();
+    }
   };
 }
 
