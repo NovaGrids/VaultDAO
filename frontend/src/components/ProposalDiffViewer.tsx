@@ -378,7 +378,7 @@ const SanitizedMarkdown: React.FC<SanitizedMarkdownProps> = ({ value, className 
   return (
     <div
       className={`block break-words rounded p-2 text-sm ${className}`}
-      // eslint-disable-next-line react/no-danger -- sanitized via DOMPurify allowlist
+      // Safe: `sanitized` is produced by DOMPurify with an allowlist above.
       dangerouslySetInnerHTML={{ __html: sanitized }}
     />
   );

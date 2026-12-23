@@ -112,5 +112,10 @@
       "gzip": true,
       "limit": "1 MB"
     }
-  ]
+  ],
+  "overrides": {
+    "axios": "^1.22.0",
+    "follow-redirects": "^1.16.3",
+    "toml": "^5.0.1"
+  }
 }
