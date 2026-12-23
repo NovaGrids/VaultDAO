@@ -179,6 +179,11 @@ export class RealtimeServer {
         this.handleMessage(connectionId, msg);
       } catch {
         logger.warn("unparseable message", { connectionId });
+        this.deliver(connectionId, {
+          type: "error",
+          ts: new Date().toISOString(),
+          payload: { code: "INVALID_JSON", message: "Message must be valid JSON" },
+        });
       }
     });
 
