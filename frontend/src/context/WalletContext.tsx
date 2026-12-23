@@ -21,6 +21,9 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [availableAccounts, setAvailableAccounts] = useState<string[]>([]);
   const [accountRole, setAccountRole] = useState<string | null>(null);
   const activeAdapterRef = useRef<WalletAdapter | null>(null);
+  // Bumped whenever the signing account changes (switch, disconnect) so a
+  // signature requested for the previous account is never handed back.
+  const signingEpochRef = useRef(0);
   const { showToast } = useToast();
   const [showWarningModal, setShowWarningModal] = useState(false);
   const [countdown, setCountdown] = useState(60);
@@ -255,6 +258,7 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [selectedWalletId, availableWallets, detectWallets, updateWalletState, savePreferredWallet, showToast]);
 
   const disconnect = useCallback(async () => {
+    signingEpochRef.current += 1;
     setConnected(false);
     setAddress(null);
     setNetwork(null);
@@ -298,6 +302,7 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [resetTimer]);
 
   const switchWallet = useCallback((adapter: WalletAdapter) => {
+    signingEpochRef.current += 1;
     setSelectedWalletId(adapter.id as WalletType);
     savePreferredWallet(adapter.id);
     if (connected) {
@@ -309,6 +314,7 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     // Clear any pending transaction state
     const adapter = activeAdapterRef.current;
     if (!adapter) return;
+    signingEpochRef.current += 1;
     setAddress(account);
     try { localStorage.setItem(LAST_ACCOUNT_KEY, account); } catch { /* ignore */ }
     // Emit analytics event
@@ -327,7 +333,12 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     async (xdr: string, options?: { network?: string }): Promise<string> => {
       const adapter = activeAdapterRef.current;
       if (!adapter) throw new Error('Wallet not connected');
-      return adapter.signTransaction(xdr, options);
+      const epoch = signingEpochRef.current;
+      const signed = await adapter.signTransaction(xdr, options);
+      if (signingEpochRef.current !== epoch) {
+        throw new Error('Wallet account changed while signing. Please review and confirm the transaction again.');
+      }
+      return signed;
     },
     []
   );

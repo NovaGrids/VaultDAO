@@ -5,6 +5,7 @@
 
 import { recordError } from '../utils/errorAnalytics';
 import type { VaultError } from '../utils/errorParser';
+import { redactSensitive, redactOptional } from '../utils/redactSensitive';
 
 const REPORT_ENDPOINT = (import.meta as any).env?.VITE_ERROR_REPORT_ENDPOINT || '';
 const OFFLINE_QUEUE_KEY = 'vaultdao_error_report_queue';
@@ -70,11 +71,13 @@ async function sendToBackend(payload: ReportPayload): Promise<boolean> {
  * Returns the local analytics id (for display as a support reference).
  */
 export function reportError(error: VaultError | ReportPayload): string {
+  // Redact addresses, secret keys and signed XDR before the error is stored
+  // locally, queued, or sent to the backend.
   const payload: ReportPayload = {
     code: 'code' in error ? error.code : 'UNKNOWN',
-    message: 'message' in error ? error.message : String(error),
-    stack: 'stack' in error ? (error as { stack?: string }).stack : undefined,
-    context: 'context' in error ? error.context : undefined,
+    message: redactSensitive('message' in error ? error.message : String(error)),
+    stack: redactOptional('stack' in error ? (error as { stack?: string }).stack : undefined),
+    context: redactOptional('context' in error ? error.context : undefined),
     user: 'user' in error ? (error as ReportPayload).user : undefined,
     page: 'page' in error ? (error as ReportPayload).page : undefined,
     retryCount: 'retryCount' in error ? (error as ReportPayload).retryCount : undefined,
