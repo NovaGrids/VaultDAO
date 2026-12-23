@@ -47,10 +47,11 @@ test("ContractRegistry: falls back to single contractId when contractIds empty",
 
 test("ContractRegistry: dynamically registers a new contract", () => {
   const registry = new ContractRegistry(makeEnv("C1"));
-  const result = registry.register("C2");
+  const id = "C" + "A".repeat(55);
+  const result = registry.register(id);
   assert.strictEqual(result.success, true);
   assert.strictEqual(registry.list().length, 2);
-  assert.ok(registry.get("C2"));
+  assert.ok(registry.get(id));
 });
 
 test("ContractRegistry: rejects duplicate registration", () => {
