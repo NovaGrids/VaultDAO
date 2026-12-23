@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import { 
   TokenInfo, 
   getAllTrackedTokens, 
+  loadCustomTokens,
   isValidStellarAddress, 
   saveCustomTokens, 
   formatTokenBalance,
@@ -29,6 +30,7 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
   const [customAddress, setCustomAddress] = useState('');
   const [tokens, setTokens] = useState<TokenWithBalance[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
   const fetchBalances = useCallback(async () => {
     if (!address) return;
@@ -61,6 +63,39 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
 
   const selected = useMemo(() => tokens.find(t => t.address === value) || tokens[0], [tokens, value]);
 
+  useEffect(() => {
+    if (!isOpen) {
+      setHighlightedIndex(-1);
+      return;
+    }
+    if (filtered.length === 0) {
+      setHighlightedIndex(-1);
+      return;
+    }
+    const selectedIdx = search ? 0 : filtered.findIndex(t => t.address === value);
+    setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+  }, [filtered, isOpen, search, value]);
+
+  const selectToken = (address: string) => {
+    onChange(address);
+    setIsOpen(false);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setIsOpen(false);
+    } else if (e.key === 'ArrowDown' && filtered.length > 0) {
+      e.preventDefault();
+      setHighlightedIndex(i => (i + 1) % filtered.length);
+    } else if (e.key === 'ArrowUp' && filtered.length > 0) {
+      e.preventDefault();
+      setHighlightedIndex(i => (i <= 0 ? filtered.length - 1 : i - 1));
+    } else if (e.key === 'Enter' && filtered.length > 0) {
+      e.preventDefault();
+      selectToken(filtered[highlightedIndex >= 0 ? highlightedIndex : 0].address);
+    }
+  };
+
   const handleAdd = () => {
     if (!isValidStellarAddress(customAddress)) return setError('Invalid address');
     if (tokens.some(t => t.address === customAddress)) return setError('Token already exists');
@@ -73,8 +108,7 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
       isNative: false 
     };
     
-    const currentCustom = getAllTrackedTokens().filter(t => !t.isNative);
-    saveCustomTokens([...currentCustom, newToken]);
+    saveCustomTokens([...loadCustomTokens(), newToken]);
     setCustomAddress('');
     setError(null);
     fetchBalances();
@@ -82,7 +116,7 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
 
   return (
     <div className="relative w-full">
-      <button onClick={() => setIsOpen(!isOpen)} className="w-full flex items-center justify-between p-3 bg-gray-800 border border-gray-700 rounded-lg text-white hover:border-purple-500 transition-all">
+      <button type="button" aria-haspopup="listbox" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="w-full flex items-center justify-between p-3 bg-gray-800 border border-gray-700 rounded-lg text-white hover:border-purple-500 transition-all">
         <div className="flex items-center gap-2 overflow-hidden">
           <span className="text-xl">{selected?.icon || getTokenIcon(selected?.symbol || '')}</span>
           <div className="flex flex-col items-start min-w-0">
@@ -100,13 +134,31 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
           <div className="p-3 border-b border-gray-800">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={16} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search tokens..." className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-white focus:outline-none focus:border-purple-500" />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Search tokens..."
+                aria-label="Search tokens"
+                aria-controls="token-selector-listbox"
+                aria-activedescendant={highlightedIndex >= 0 ? `token-option-${filtered[highlightedIndex]?.address}` : undefined}
+                className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-white focus:outline-none focus:border-purple-500"
+              />
             </div>
           </div>
 
-          <div className="max-h-60 overflow-y-auto">
-            {filtered.map(t => (
-              <button key={t.address} onClick={() => { onChange(t.address); setIsOpen(false); }} className={`w-full flex items-center justify-between p-3 hover:bg-gray-800 transition-colors ${value === t.address ? 'bg-purple-600/20' : ''}`}>
+          <div id="token-selector-listbox" role="listbox" className="max-h-60 overflow-y-auto">
+            {filtered.map((t, index) => (
+              <button
+                key={t.address}
+                id={`token-option-${t.address}`}
+                type="button"
+                role="option"
+                aria-selected={highlightedIndex === index}
+                onMouseEnter={() => setHighlightedIndex(index)}
+                onClick={() => selectToken(t.address)}
+                className={`w-full flex items-center justify-between p-3 hover:bg-gray-800 transition-colors ${value === t.address || highlightedIndex === index ? 'bg-purple-600/20' : ''}`}
+              >
                 <div className="flex items-center gap-3">
                   <span className="text-xl">{t.icon || getTokenIcon(t.symbol)}</span>
                   <div className="text-left">
@@ -125,10 +177,10 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
 
           <div className="p-3 border-t border-gray-800 bg-gray-900/50">
             <div className="flex gap-2">
-              <input value={customAddress} onChange={e => { setCustomAddress(e.target.value); setError(null); }} placeholder="Paste SAC address..." className="flex-1 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-xs text-white focus:outline-none focus:border-purple-500" />
-              <button onClick={handleAdd} className="p-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-white transition-colors"><Plus size={18} /></button>
+              <input value={customAddress} onChange={e => { setCustomAddress(e.target.value); setError(null); }} placeholder="Paste SAC address..." aria-label="Custom token contract address" className="flex-1 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-xs text-white focus:outline-none focus:border-purple-500" />
+              <button type="button" onClick={handleAdd} aria-label="Add custom token" className="p-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-white transition-colors"><Plus size={18} /></button>
             </div>
-            {error && <div className="mt-2 flex items-center gap-1 text-red-400 text-[10px]"><AlertCircle size={10} /> {error}</div>}
+            {error && <div role="alert" className="mt-2 flex items-center gap-1 text-red-400 text-[10px]"><AlertCircle size={10} /> {error}</div>}
           </div>
         </div>
       )}

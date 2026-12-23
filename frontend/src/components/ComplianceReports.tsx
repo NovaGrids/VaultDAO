@@ -205,10 +205,11 @@ const ComplianceReports: React.FC = () => {
   };
 
   const filterDataByDateRange = (): AuditEntry[] => {
-    const start = new Date(config.startDate);
-    const end = new Date(config.endDate);
-    end.setHours(23, 59, 59);
-    
+    // Parse the picked dates as whole local days. `new Date('YYYY-MM-DD')` is UTC
+    // midnight, which shifts the range by the timezone offset.
+    const start = new Date(`${config.startDate}T00:00:00`);
+    const end = new Date(`${config.endDate}T23:59:59.999`);
+
     return auditData.filter(entry => {
       const entryDate = new Date(entry.timestamp);
       return entryDate >= start && entryDate <= end;

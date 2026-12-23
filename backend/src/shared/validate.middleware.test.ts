@@ -131,3 +131,49 @@ test("validate: rejects a non-numeric params value", () => {
   assert.equal(json.error, "ValidationError");
   assert.equal(json.issues[0]?.field, "index");
 });
+
+// Guards the public 400 contract across zod major upgrades (v3 -> v4): the
+// body must stay exactly `{ error, issues: [{ field, message }] }`, with
+// dotted field paths and no zod-internal keys (code, path, expected, ...).
+test("validate: 400 error body shape is stable across zod versions", () => {
+  const nestedSchema = z.object({
+    recipient: z.string().min(1, "recipient is required"),
+    meta: z.object({ tags: z.array(z.string()) }),
+  });
+  const mw = validate(nestedSchema, "body");
+  const req = { body: { recipient: "", meta: { tags: ["ok", 5] } } } as unknown as Request;
+  const res = makeMockRes();
+
+  mw(req, res, () => { assert.fail("next should not be called"); });
+
+  assert.equal(res.getStatus(), 400);
+  const json = res.getJson() as Record<string, unknown>;
+  assert.deepEqual(Object.keys(json).sort(), ["error", "issues"]);
+  assert.equal(json.error, "ValidationError");
+
+  const issues = json.issues as Array<Record<string, unknown>>;
+  assert.equal(issues.length, 2);
+  for (const issue of issues) {
+    assert.deepEqual(Object.keys(issue).sort(), ["field", "message"]);
+    assert.equal(typeof issue.field, "string");
+    assert.equal(typeof issue.message, "string");
+    assert.ok((issue.message as string).length > 0);
+  }
+
+  const byField = new Map(issues.map((i) => [i.field, i.message]));
+  assert.equal(byField.get("recipient"), "recipient is required");
+  assert.ok(byField.has("meta.tags.1"), "nested array paths are joined with dots");
+});
+
+test("validate: falls back to the target name when the issue has no path", () => {
+  const mw = validate(z.string(), "body");
+  const req = { body: 42 } as unknown as Request;
+  const res = makeMockRes();
+
+  mw(req, res, () => { assert.fail("next should not be called"); });
+
+  assert.equal(res.getStatus(), 400);
+  const json = res.getJson() as { error: string; issues: Array<{ field: string; message: string }> };
+  assert.equal(json.issues.length, 1);
+  assert.equal(json.issues[0]?.field, "body");
+});

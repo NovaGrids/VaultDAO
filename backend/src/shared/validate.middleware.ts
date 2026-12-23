@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import type { ZodSchema } from "zod";
+import type { ZodType } from "zod";
 
 export interface ValidationIssue {
   field: string;
@@ -32,7 +32,7 @@ export type ValidationTarget = "body" | "query" | "params";
  * On failure, responds with `400 { error: "ValidationError", issues: [{ field, message }] }`
  * and does not call `next()`.
  */
-export function validate(schema: ZodSchema, target: ValidationTarget = "body"): RequestHandler {
+export function validate(schema: ZodType, target: ValidationTarget = "body"): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req[target]);
 
@@ -40,7 +40,7 @@ export function validate(schema: ZodSchema, target: ValidationTarget = "body"): 
       const body: ValidationErrorBody = {
         error: "ValidationError",
         issues: result.error.issues.map((issue) => ({
-          field: issue.path.length > 0 ? issue.path.join(".") : target,
+          field: issue.path.length > 0 ? issue.path.map(String).join(".") : target,
           message: issue.message,
         })),
       };

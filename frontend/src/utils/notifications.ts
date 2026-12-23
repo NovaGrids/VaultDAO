@@ -65,6 +65,27 @@ export interface NotificationPreferences {
   frequency: NotificationFrequency;
   dnd: DoNotDisturbConfig;
   priorities: Record<NotificationEventKey, NotificationPriority>;
+  /** Address for the email method; omitted when not set */
+  emailAddress?: string;
+  /** HTTPS endpoint that receives notification webhooks; omitted when not set */
+  webhookUrl?: string;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Basic email check for the notification email field. */
+export function isValidNotificationEmail(value: string): boolean {
+  return EMAIL_RE.test(value.trim());
+}
+
+/** Webhook URLs must be absolute https:// URLs with a host. */
+export function isValidWebhookUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' && url.hostname.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 // ---- Defaults ----
@@ -188,7 +209,14 @@ function validatePreferences(raw: unknown): NotificationPreferences {
       }
     }
   }
-  return { events, methods, frequency, dnd, priorities };
+  const contact: Pick<NotificationPreferences, 'emailAddress' | 'webhookUrl'> = {};
+  if (typeof obj.emailAddress === 'string' && isValidNotificationEmail(obj.emailAddress)) {
+    contact.emailAddress = obj.emailAddress.trim();
+  }
+  if (typeof obj.webhookUrl === 'string' && isValidWebhookUrl(obj.webhookUrl)) {
+    contact.webhookUrl = obj.webhookUrl.trim();
+  }
+  return { events, methods, frequency, dnd, priorities, ...contact };
 }
 
 /** Load preferences from localStorage with validation and fallback to defaults. */
@@ -203,13 +231,18 @@ export function loadNotificationPreferences(): NotificationPreferences {
   }
 }
 
-/** Save preferences to localStorage. Best-effort; errors are swallowed. */
-export function saveNotificationPreferences(prefs: NotificationPreferences): void {
+/**
+ * Save preferences to localStorage. Never throws; returns false when the write
+ * failed (e.g. storage full or disabled) so callers can surface the error.
+ */
+export function saveNotificationPreferences(prefs: NotificationPreferences): boolean {
   try {
     const validated = validatePreferences(prefs);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(validated));
+    return true;
   } catch {
     // localStorage may be full or disabled
+    return false;
   }
 }
 

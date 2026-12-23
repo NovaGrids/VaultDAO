@@ -7,6 +7,9 @@ import type { ContractABI } from "./contract-abi.js";
 
 const MAX_CONTRACTS = 10;
 
+/** Soroban contract ids are StrKey-encoded: "C" followed by 55 base32 chars. */
+const CONTRACT_ID_PATTERN = /^C[A-Z2-7]{55}$/;
+
 /** Path to bundled ABI JSON files (relative to this module). */
 const ABI_DIR = join(dirname(fileURLToPath(import.meta.url)), "abi");
 
@@ -120,6 +123,12 @@ export class ContractRegistry {
     }
     if (this.contracts.some((c) => c.id === id)) {
       return { success: false, error: `Contract ${id} is already registered` };
+    }
+    if (typeof id !== "string" || !CONTRACT_ID_PATTERN.test(id)) {
+      return {
+        success: false,
+        error: "Invalid contract id: expected a 56-character StrKey starting with \"C\"",
+      };
     }
     this.contracts.push({ id, pollingStatus: "idle", abiVersion: abiVersion ?? "1.0.0" });
     this.logger.info("contract registered dynamically", { id, abiVersion });

@@ -63,7 +63,9 @@ const eventTypeEnum = z.enum(
 const setPreferencesBodySchema = z.object({
   userId: z.string().min(1, "userId is required"),
   vaultId: z.string().min(1, "vaultId is required"),
-  preferences: z.record(eventTypeEnum, eventPreferenceRuleSchema),
+  // zod v4 makes `z.record(enum, …)` exhaustive; partialRecord keeps the
+  // previous behaviour where callers may send preferences for a subset of events.
+  preferences: z.partialRecord(eventTypeEnum, eventPreferenceRuleSchema),
 });
 
 export function createChannelRegistryRouter(

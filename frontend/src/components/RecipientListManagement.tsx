@@ -1,10 +1,26 @@
 import { useState, useEffect } from 'react';
+import { StrKey } from '@stellar/stellar-sdk';
 import { useVaultContract } from '../hooks/useVaultContract';
 import { useToast } from '../hooks/useToast';
 import type { ListMode } from '../types';
 
 interface RecipientListManagementProps {
     onClose?: () => void;
+}
+
+/**
+ * Returns an error message when `address` cannot be used as a recipient, or null when it is valid.
+ * Accepts Stellar account keys (G...) and Soroban contract addresses (C...), both checksum-verified.
+ */
+export function validateRecipientAddress(address: string, existing: string[]): string | null {
+    if (!address) return 'Address is required';
+    if (address.startsWith('C')) {
+        if (!StrKey.isValidContract(address)) return 'Invalid contract address';
+    } else if (!StrKey.isValidEd25519PublicKey(address)) {
+        return 'Invalid Stellar address';
+    }
+    if (existing.includes(address)) return 'Address is already in the list';
+    return null;
 }
 
 export default function RecipientListManagement({ onClose }: RecipientListManagementProps) {
@@ -20,6 +36,11 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
     const [isLoading, setIsLoading] = useState(false);
     const [csvImportText, setCsvImportText] = useState('');
     const [showImportModal, setShowImportModal] = useState(false);
+    const [addError, setAddError] = useState<string | null>(null);
+    const [importErrors, setImportErrors] = useState<string[]>([]);
+    const [editingAddress, setEditingAddress] = useState<string | null>(null);
+    const [editValue, setEditValue] = useState('');
+    const [editError, setEditError] = useState<string | null>(null);
 
     useEffect(() => {
         loadRecipientLists();
@@ -55,28 +76,23 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
     };
 
     const handleAddAddress = async () => {
-        if (!newAddress.trim()) {
-            notify('config_updated', 'Please enter a valid address', 'error');
+        const nextAddress = newAddress.trim();
+        const existing = mode === 'Whitelist' ? whitelistAddresses : blacklistAddresses;
+        const validationError = validateRecipientAddress(nextAddress, existing);
+        if (validationError) {
+            setAddError(validationError);
+            notify('config_updated', validationError, 'error');
             return;
         }
+        setAddError(null);
 
         setIsLoading(true);
         try {
             if (mode === 'Whitelist') {
-                const nextAddress = newAddress.trim();
-                if (!nextAddress) {
-                    notify('config_updated', 'Please enter a valid address', 'error');
-                    return;
-                }
                 await addToWhitelist(nextAddress);
                 setWhitelistAddresses((prev) => (prev.includes(nextAddress) ? prev : [...prev, nextAddress]));
                 notify('config_updated', 'Address added to whitelist', 'success');
             } else if (mode === 'Blacklist') {
-                const nextAddress = newAddress.trim();
-                if (!nextAddress) {
-                    notify('config_updated', 'Please enter a valid address', 'error');
-                    return;
-                }
                 await addToBlacklist(nextAddress);
                 setBlacklistAddresses((prev) => (prev.includes(nextAddress) ? prev : [...prev, nextAddress]));
                 notify('config_updated', 'Address added to blacklist', 'success');
@@ -84,6 +100,55 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
             setNewAddress('');
         } catch (error: unknown) {
             notify('config_updated', `Failed to add address: ${error instanceof Error ? error instanceof Error ? error.message : "Failed" : "Failed"}`, 'error');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const startEdit = (address: string) => {
+        setEditingAddress(address);
+        setEditValue(address);
+        setEditError(null);
+    };
+
+    const cancelEdit = () => {
+        setEditingAddress(null);
+        setEditValue('');
+        setEditError(null);
+    };
+
+    const handleSaveEdit = async () => {
+        if (!editingAddress) return;
+        const nextAddress = editValue.trim();
+        if (nextAddress === editingAddress) {
+            cancelEdit();
+            return;
+        }
+        const existing = (mode === 'Whitelist' ? whitelistAddresses : blacklistAddresses)
+            .filter(a => a !== editingAddress);
+        const validationError = validateRecipientAddress(nextAddress, existing);
+        if (validationError) {
+            setEditError(validationError);
+            notify('config_updated', validationError, 'error');
+            return;
+        }
+
+        const previousAddress = editingAddress;
+        setIsLoading(true);
+        try {
+            if (mode === 'Whitelist') {
+                await addToWhitelist(nextAddress);
+                await removeFromWhitelist(previousAddress);
+                setWhitelistAddresses((prev) => prev.map(a => (a === previousAddress ? nextAddress : a)));
+            } else if (mode === 'Blacklist') {
+                await addToBlacklist(nextAddress);
+                await removeFromBlacklist(previousAddress);
+                setBlacklistAddresses((prev) => prev.map(a => (a === previousAddress ? nextAddress : a)));
+            }
+            notify('config_updated', 'Address updated', 'success');
+            cancelEdit();
+        } catch (error: unknown) {
+            notify('config_updated', `Failed to update address: ${error instanceof Error ? error.message : "Failed"}`, 'error');
         } finally {
             setIsLoading(false);
         }
@@ -109,13 +174,34 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
     };
 
     const handleImportCSV = () => {
-        const lines = csvImportText.split('\n').filter(line => line.trim());
-        const addresses = lines.map(line => line.trim().split(',')[0]).filter(addr => addr);
+        const rows = csvImportText.split('\n');
+        const existing = mode === 'Whitelist' ? whitelistAddresses : blacklistAddresses;
+        const addresses: string[] = [];
+        const errors: string[] = [];
+
+        rows.forEach((line, index) => {
+            if (!line.trim()) return;
+            const addr = line.trim().split(',')[0].trim();
+            const rowError = validateRecipientAddress(addr, [...existing, ...addresses]);
+            if (rowError) {
+                errors.push(`Row ${index + 1}: ${rowError}${addr ? ` (${addr})` : ''}`);
+            } else {
+                addresses.push(addr);
+            }
+        });
+
+        if (errors.length > 0) {
+            setImportErrors(errors);
+            notify('config_updated', `Import rejected: ${errors.length} invalid row${errors.length === 1 ? '' : 's'}`, 'error');
+            return;
+        }
 
         if (addresses.length === 0) {
+            setImportErrors(['No valid addresses found in CSV']);
             notify('config_updated', 'No valid addresses found in CSV', 'error');
             return;
         }
+        setImportErrors([]);
 
         Promise.allSettled(
             addresses.map(async (addr) => {
@@ -205,8 +291,13 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
                             <input
                                 type="text"
                                 value={newAddress}
-                                onChange={(e) => setNewAddress(e.target.value)}
+                                onChange={(e) => {
+                                    setNewAddress(e.target.value);
+                                    setAddError(null);
+                                }}
                                 placeholder="Enter Stellar address (G...)"
+                                aria-label="New recipient address"
+                                aria-invalid={addError ? true : undefined}
                                 className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                             />
                             <button
@@ -217,6 +308,9 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
                                 Add
                             </button>
                         </div>
+                        {addError && (
+                            <p role="alert" className="mt-2 text-sm text-red-600">{addError}</p>
+                        )}
                     </div>
 
                     {/* Search and Actions */}
@@ -263,14 +357,63 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
                                 <ul className="divide-y divide-gray-200">
                                     {filteredList.map((address) => (
                                         <li key={address} className="px-4 py-3 hover:bg-gray-50 flex justify-between items-center">
-                                            <span className="font-mono text-sm text-gray-900 break-all">{address}</span>
-                                            <button
-                                                onClick={() => handleRemoveAddress(address, mode === 'Whitelist' ? 'whitelist' : 'blacklist')}
-                                                disabled={isLoading}
-                                                className="ml-4 px-3 py-1 bg-red-600 text-white text-sm rounded hover:bg-red-700 disabled:opacity-50 flex-shrink-0"
-                                            >
-                                                Remove
-                                            </button>
+                                            {editingAddress === address ? (
+                                                <div className="flex-1 flex flex-col gap-1">
+                                                    <div className="flex flex-col sm:flex-row gap-2">
+                                                        <input
+                                                            type="text"
+                                                            value={editValue}
+                                                            onChange={(e) => {
+                                                                setEditValue(e.target.value);
+                                                                setEditError(null);
+                                                            }}
+                                                            aria-label="Edit recipient address"
+                                                            aria-invalid={editError ? true : undefined}
+                                                            className="flex-1 px-3 py-1 border border-gray-300 rounded font-mono text-sm"
+                                                        />
+                                                        <div className="flex gap-2">
+                                                            <button
+                                                                onClick={handleSaveEdit}
+                                                                disabled={isLoading || !editValue.trim()}
+                                                                className="px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-50"
+                                                            >
+                                                                Save
+                                                            </button>
+                                                            <button
+                                                                onClick={cancelEdit}
+                                                                className="px-3 py-1 bg-gray-300 text-gray-700 text-sm rounded hover:bg-gray-400"
+                                                            >
+                                                                Cancel
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                    {editError && (
+                                                        <p role="alert" className="text-sm text-red-600">{editError}</p>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <>
+                                                    <span className="font-mono text-sm text-gray-900 break-all">{address}</span>
+                                                    <div className="ml-4 flex gap-2 flex-shrink-0">
+                                                        <button
+                                                            onClick={() => startEdit(address)}
+                                                            disabled={isLoading}
+                                                            aria-label={`Edit ${address}`}
+                                                            className="px-3 py-1 bg-gray-200 text-gray-700 text-sm rounded hover:bg-gray-300 disabled:opacity-50"
+                                                        >
+                                                            Edit
+                                                        </button>
+                                                        <button
+                                                            onClick={() => handleRemoveAddress(address, mode === 'Whitelist' ? 'whitelist' : 'blacklist')}
+                                                            disabled={isLoading}
+                                                            aria-label={`Remove ${address}`}
+                                                            className="px-3 py-1 bg-red-600 text-white text-sm rounded hover:bg-red-700 disabled:opacity-50"
+                                                        >
+                                                            Remove
+                                                        </button>
+                                                    </div>
+                                                </>
+                                            )}
                                         </li>
                                     ))}
                                 </ul>
@@ -305,13 +448,27 @@ export default function RecipientListManagement({ onClose }: RecipientListManage
                         </p>
                         <textarea
                             value={csvImportText}
-                            onChange={(e) => setCsvImportText(e.target.value)}
+                            onChange={(e) => {
+                                setCsvImportText(e.target.value);
+                                setImportErrors([]);
+                            }}
+                            aria-label="CSV addresses"
                             placeholder="GXXXXXXX...&#10;GYYYYYYY...&#10;GZZZZZZZ..."
                             className="w-full h-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono text-sm"
                         />
+                        {importErrors.length > 0 && (
+                            <ul role="alert" className="mt-3 max-h-32 overflow-y-auto text-sm text-red-600 list-disc pl-5">
+                                {importErrors.map((err) => (
+                                    <li key={err}>{err}</li>
+                                ))}
+                            </ul>
+                        )}
                         <div className="mt-4 flex gap-2 justify-end">
                             <button
-                                onClick={() => setShowImportModal(false)}
+                                onClick={() => {
+                                    setShowImportModal(false);
+                                    setImportErrors([]);
+                                }}
                                 className="px-4 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400"
                             >
                                 Cancel

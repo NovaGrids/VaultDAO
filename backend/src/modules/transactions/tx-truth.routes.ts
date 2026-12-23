@@ -17,8 +17,13 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 import { error } from "../../shared/http/response.js";
 import { ErrorCode } from "../../shared/http/errorCodes.js";
+import { CanonicalTransactionError } from "./canonical-tx.js";
 import type { TxTruthService } from "./tx-truth.service.js";
-import type { ConflictStatus, TransactionSource } from "./tx-truth.types.js";
+import type {
+  CanonicalTransaction,
+  ConflictStatus,
+  TransactionSource,
+} from "./tx-truth.types.js";
 
 const VALID_SOURCES: TransactionSource[] = ["horizon", "soroban"];
 const VALID_STATUSES: ConflictStatus[] = ["unresolved", "resolved"];
@@ -120,10 +125,19 @@ export function createTxTruthAdminRouter(service: TxTruthService): Router {
       badRequest(res, "transaction object is required");
       return;
     }
-    const canonical =
-      source === "horizon"
-        ? service.ingestHorizon(transaction)
-        : service.ingestSoroban(transaction);
+    let canonical: CanonicalTransaction | null;
+    try {
+      canonical =
+        source === "horizon"
+          ? service.ingestHorizon(transaction)
+          : service.ingestSoroban(transaction);
+    } catch (err) {
+      if (err instanceof CanonicalTransactionError) {
+        badRequest(res, err.message);
+        return;
+      }
+      throw err;
+    }
     if (!canonical) {
       badRequest(res, "transaction is missing a transaction hash");
       return;

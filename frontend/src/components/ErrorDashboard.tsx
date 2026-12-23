@@ -10,6 +10,7 @@ import {
   getRecentErrors,
   type ErrorEvent
 } from '../utils/errorAnalytics';
+import { redactSensitive, redactOptional } from '../utils/redactSensitive';
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleString();
@@ -22,6 +23,17 @@ function formatTime(ts: number): string {
 function extractComponentName(componentStack: string): string | null {
   const match = componentStack.match(/at\s+([A-Z][A-Za-z0-9_]*)/);
   return match ? match[1] : null;
+}
+
+/** Redact sensitive values from stored events before they are shown, copied or reported. */
+function redactEvent(ev: ErrorEvent): ErrorEvent {
+  return {
+    ...ev,
+    message: redactSensitive(ev.message),
+    stack: redactOptional(ev.stack),
+    context: redactOptional(ev.context),
+    url: redactSensitive(ev.url),
+  };
 }
 
 interface GroupedError {
@@ -40,7 +52,7 @@ export default function ErrorDashboard() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
-    setEvents(getRecentErrors(50));
+    setEvents(getRecentErrors(50).map(redactEvent));
     setCounts(getErrorCountsByCode());
     setTotal(getTotalErrorCount());
   }, []);
@@ -82,7 +94,7 @@ export default function ErrorDashboard() {
   };
 
   const handleExport = () => {
-    const data = exportErrorsAsJson();
+    const data = redactSensitive(exportErrorsAsJson());
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

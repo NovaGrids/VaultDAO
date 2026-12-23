@@ -64,7 +64,10 @@ export interface MigrationResult {
   currentVersion: string | null;
 }
 
-export function runMigrations(db: DatabaseSync): MigrationResult {
+export function runMigrations(
+  db: DatabaseSync,
+  definitions: readonly Migration[] = migrations,
+): MigrationResult {
   ensureMigrationsTable(db);
 
   const applied = getAppliedMigrationIds(db);
@@ -73,7 +76,7 @@ export function runMigrations(db: DatabaseSync): MigrationResult {
   );
 
   const appliedNow: string[] = [];
-  for (const migration of migrations) {
+  for (const migration of definitions) {
     if (applied.has(migration.id)) {
       continue;
     }

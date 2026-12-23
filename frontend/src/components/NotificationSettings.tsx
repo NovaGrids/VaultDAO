@@ -12,6 +12,8 @@ import {
   saveNotificationPreferences,
   getBrowserNotificationPermission,
   requestBrowserNotificationPermission,
+  isValidNotificationEmail,
+  isValidWebhookUrl,
   type NotificationEventKey,
   type NotificationMethod,
   type NotificationPreferences,
@@ -157,6 +159,11 @@ const NotificationSettings: React.FC = () => {
   const [prefs, setPrefs] = useState<NotificationPreferences>(() => loadNotificationPreferences());
   const [perm, setPerm] = useState<ReturnType<typeof getBrowserNotificationPermission>>('default');
   const [requestingPerm, setRequestingPerm] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState(() => prefs.emailAddress ?? '');
+  const [webhookDraft, setWebhookDraft] = useState(() => prefs.webhookUrl ?? '');
+  const [contactErrors, setContactErrors] = useState<{ email?: string; webhook?: string }>({});
+  const [contactSaved, setContactSaved] = useState(false);
   const { sendTestNotification } = useToast();
 
   const refreshPerm = useCallback(() => {
@@ -167,10 +174,39 @@ const NotificationSettings: React.FC = () => {
     refreshPerm();
   }, [refreshPerm]);
 
-  const save = useCallback((next: NotificationPreferences) => {
+  const save = useCallback((next: NotificationPreferences): boolean => {
+    if (!saveNotificationPreferences(next)) {
+      // Keep the previous settings on screen so the UI matches what is stored.
+      setSaveError('Could not save notification settings. Your previous settings were kept.');
+      return false;
+    }
+    setSaveError(null);
     setPrefs(next);
-    saveNotificationPreferences(next);
+    return true;
   }, []);
+
+  const handleSaveContact = (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactSaved(false);
+    const email = emailDraft.trim();
+    const webhook = webhookDraft.trim();
+    const errors: { email?: string; webhook?: string } = {};
+    if (email && !isValidNotificationEmail(email)) {
+      errors.email = 'Enter a valid email address.';
+    }
+    if (webhook && !isValidWebhookUrl(webhook)) {
+      errors.webhook = 'Enter a valid https:// webhook URL.';
+    }
+    setContactErrors(errors);
+    if (errors.email || errors.webhook) return;
+
+    const next: NotificationPreferences = { ...prefs };
+    delete next.emailAddress;
+    delete next.webhookUrl;
+    if (email) next.emailAddress = email;
+    if (webhook) next.webhookUrl = webhook;
+    if (save(next)) setContactSaved(true);
+  };
 
   const setEvent = (key: NotificationEventKey, enabled: boolean) => {
     const next = {
@@ -222,6 +258,12 @@ const NotificationSettings: React.FC = () => {
 
   return (
     <div className="space-y-6 min-w-0 max-w-full">
+      {saveError && (
+        <p role="alert" className="rounded-lg bg-red-500/20 text-red-400 text-sm px-3 py-2">
+          {saveError}
+        </p>
+      )}
+
       {/* Event toggles */}
       <section className="min-w-0">
         <h4 className="text-base font-semibold text-white mb-2">Notification events</h4>
@@ -281,6 +323,71 @@ const NotificationSettings: React.FC = () => {
             />
           ))}
         </div>
+      </section>
+
+      {/* Delivery addresses */}
+      <section>
+        <h4 className="text-base font-semibold text-white mb-2">Delivery addresses</h4>
+        <p className="text-sm text-gray-400 mb-4">
+          Where email and webhook notifications are sent. Leave a field empty to clear it.
+        </p>
+        <form onSubmit={handleSaveContact} noValidate className="space-y-4">
+          <div>
+            <label htmlFor="notification-email" className="block text-sm font-medium text-gray-300 mb-1">
+              Email address
+            </label>
+            <input
+              id="notification-email"
+              type="email"
+              value={emailDraft}
+              onChange={(e) => {
+                setEmailDraft(e.target.value);
+                setContactSaved(false);
+              }}
+              placeholder="you@example.com"
+              aria-invalid={contactErrors.email ? true : undefined}
+              aria-describedby={contactErrors.email ? 'notification-email-error' : undefined}
+              className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-600 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 min-h-[44px] sm:min-h-0"
+            />
+            {contactErrors.email && (
+              <p id="notification-email-error" className="text-sm text-red-400 mt-1">
+                {contactErrors.email}
+              </p>
+            )}
+          </div>
+          <div>
+            <label htmlFor="notification-webhook" className="block text-sm font-medium text-gray-300 mb-1">
+              Webhook URL
+            </label>
+            <input
+              id="notification-webhook"
+              type="url"
+              value={webhookDraft}
+              onChange={(e) => {
+                setWebhookDraft(e.target.value);
+                setContactSaved(false);
+              }}
+              placeholder="https://example.com/hooks/vault"
+              aria-invalid={contactErrors.webhook ? true : undefined}
+              aria-describedby={contactErrors.webhook ? 'notification-webhook-error' : undefined}
+              className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-600 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 min-h-[44px] sm:min-h-0"
+            />
+            {contactErrors.webhook && (
+              <p id="notification-webhook-error" className="text-sm text-red-400 mt-1">
+                {contactErrors.webhook}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              className="min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm touch-manipulation"
+            >
+              Save addresses
+            </button>
+            {contactSaved && <span className="text-sm text-green-400">Saved</span>}
+          </div>
+        </form>
       </section>
 
       {/* Frequency */}

@@ -20,6 +20,9 @@ const logger = createLogger("realtime-server");
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_DEADLINE_MS = 60_000; // dead if no pong within 2 ticks
+// Client → server messages are small JSON control frames (subscribe /
+// unsubscribe). Cap them well below ws's 100 MiB default.
+export const DEFAULT_MAX_PAYLOAD_BYTES = 64 * 1024;
 
 // ---------------------------------------------------------------------------
 // Internal connection wrapper
@@ -43,6 +46,7 @@ export class RealtimeServer {
   );
   private readonly hooks: RealtimeConnectionLifecycleHooks;
   private readonly maxSubscriptionsPerClient: number;
+  private readonly maxPayloadBytes: number;
   private readonly apiKey: string | undefined;
   private readonly isProduction: boolean;
   private wss: WebSocketServer | null = null;
@@ -56,12 +60,14 @@ export class RealtimeServer {
   constructor(options: RealtimeServerOptions = {}) {
     const {
       maxSubscriptionsPerClient = 100,
+      maxPayloadBytes = DEFAULT_MAX_PAYLOAD_BYTES,
       apiKey,
       nodeEnv = process.env["NODE_ENV"],
       ...hooks
     } = options;
     this.hooks = hooks;
     this.maxSubscriptionsPerClient = maxSubscriptionsPerClient;
+    this.maxPayloadBytes = maxPayloadBytes;
     this.apiKey = apiKey;
     this.isProduction = nodeEnv === "production";
   }
@@ -88,7 +94,10 @@ export class RealtimeServer {
       );
     }
 
-    this.wss = new WebSocketServer({ server });
+    this.wss = new WebSocketServer({
+      server,
+      maxPayload: this.maxPayloadBytes,
+    });
     this.wss.on("connection", (ws, req) => this.handleConnection(ws, req));
 
     this.heartbeatTimer = setInterval(
@@ -179,6 +188,11 @@ export class RealtimeServer {
         this.handleMessage(connectionId, msg);
       } catch {
         logger.warn("unparseable message", { connectionId });
+        this.deliver(connectionId, {
+          type: "error",
+          ts: new Date().toISOString(),
+          payload: { code: "INVALID_JSON", message: "Message must be valid JSON" },
+        });
       }
     });
 

@@ -45,6 +45,13 @@ describe("EventNormalizer Property-Based Tests", () => {
 
   const knownTopicsList = Object.keys(CONTRACT_EVENT_MAP);
 
+  // Topics whose normalizers validate payload types (address strings, u32 role/count)
+  // and reject the arbitrary string arrays below; covered by role.normalizer.test.ts.
+  const strictlyValidatedTopics = ["role_assigned", "signer_added", "signer_removed"];
+  const lenientTopicsList = knownTopicsList.filter(
+    (t) => !strictlyValidatedTopics.includes(t),
+  );
+
   // Safe array value: satisfies array index parsing (e.g. d[0], d[7]) inside normalizers
   const safeArrayValueArb = fc.array(fc.string({ minLength: 1 }), {
     minLength: 10,
@@ -57,7 +64,7 @@ describe("EventNormalizer Property-Based Tests", () => {
     id: idArb,
     contractId: contractIdArb,
     topic: fc.tuple(
-      fc.constantFrom(...knownTopicsList),
+      fc.constantFrom(...lenientTopicsList),
       fc.string({ minLength: 1 }),
     ),
     value: safeArrayValueArb,
