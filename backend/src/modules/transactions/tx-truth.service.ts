@@ -74,7 +74,7 @@ export class TxTruthService {
     metrics?.setGauge(METRIC_RATE, 0);
   }
 
-  /** Ingest a raw Horizon operation. Returns the normalized record, or null when it carries no hash. */
+  /** Ingest a raw Horizon operation. Returns the normalized record, or null when it carries no hash; throws CanonicalTransactionError when malformed. */
   public ingestHorizon(raw: HorizonRawTransaction): CanonicalTransaction | null {
     const canonical = normalizeHorizonTransaction(raw);
     if (!canonical) return null;
@@ -82,7 +82,7 @@ export class TxTruthService {
     return canonical;
   }
 
-  /** Ingest a raw Soroban event. Returns the normalized record, or null when it carries no hash. */
+  /** Ingest a raw Soroban event. Returns the normalized record, or null when it carries no hash; throws CanonicalTransactionError when malformed. */
   public ingestSoroban(raw: SorobanRawEvent): CanonicalTransaction | null {
     const canonical = normalizeSorobanEvent(raw);
     if (!canonical) return null;

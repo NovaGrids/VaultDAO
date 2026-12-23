@@ -295,6 +295,16 @@ npm run dev -- --port 3000
 2. Remove from git history using `git filter-branch` or BFG Repo-Cleaner
 3. Force push changes (if safe to do so)
 
+### Dependency Overrides
+
+`package.json` pins these transitive packages through `overrides` because their parents have no release with the fix:
+
+| Override | Pulled in by | Reason |
+|----------|--------------|--------|
+| `@fastify/busboy` `^3.2.7` | `ipfs-http-client` → `@multiformats/multiaddr` → `dns-over-http-resolver@2` → `undici@5` | `undici@5` requires `@fastify/busboy@^2`, and 2.x has no fix for the multipart DoS and CRLF-injection advisories. 3.x keeps the same `Busboy(opts)` API that `undici@5` calls. |
+
+Remove an override once its parent ships a fixed version, then check `npm audit --omit=dev` again.
+
 ## Development Tools
 
 ### Available Vite Plugins
