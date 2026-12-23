@@ -100,12 +100,12 @@ export function useWebSocketReconnect({
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const clearReconnectTimer = () => {
+  const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
-  };
+  }, []);
 
   const enqueue = useCallback((msg: QueuedMessage) => {
     const q = messageQueueRef.current;
@@ -188,20 +188,20 @@ export function useWebSocketReconnect({
       openConnection();
     }, backoffMs);
    
-  }, [openConnection]);
+  }, [openConnection, clearReconnectTimer]);
 
   const connect = useCallback(() => {
     dispatch({ type: 'MANUAL_RECONNECT' });
     clearReconnectTimer();
     openConnection();
-  }, [openConnection]);
+  }, [openConnection, clearReconnectTimer]);
 
   const disconnect = useCallback(() => {
     clearReconnectTimer();
     wsRef.current?.close();
     wsRef.current = null;
     dispatch({ type: 'DISCONNECTED' });
-  }, []);
+  }, [clearReconnectTimer]);
 
   const send = useCallback((type: string, payload: unknown) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {

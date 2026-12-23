@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronDown, Search, Plus, Check, Loader2, AlertCircle } from 'lucide-react';
 import { useWallet } from '../hooks/useWallet';
 import { env } from '../config/env';
@@ -32,7 +32,7 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
   const [error, setError] = useState<string | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
-  const fetchBalances = async () => {
+  const fetchBalances = useCallback(async () => {
     if (!address) return;
     const tracked = getAllTrackedTokens();
     setTokens(tracked.map(t => ({ ...t, loading: true })));
@@ -52,9 +52,9 @@ const TokenSelector: React.FC<TokenSelectorProps> = ({ value, onChange, showBala
     } catch (err) {
       setTokens(prev => prev.map(t => ({ ...t, loading: false })));
     }
-  };
+  }, [address]);
 
-  useEffect(() => { if (isOpen) fetchBalances(); }, [isOpen, address]);
+  useEffect(() => { if (isOpen) fetchBalances(); }, [isOpen, fetchBalances]);
 
   const filtered = useMemo(() => tokens.filter(t => 
     t.symbol.toLowerCase().includes(search.toLowerCase()) || 

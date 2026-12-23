@@ -7,6 +7,7 @@
  * - `POST /admin/tx-truth/ingest`         — inject a raw Horizon op or Soroban
  *   event (used by operators and by divergent-fixture injection)
  * - `GET  /admin/tx-truth/stats`          — ingest and conflict-rate counters
+ * - `GET  /admin/tx-truth/transactions/:hash` — canonical view of one transaction
  *
  * All routes sit behind the admin API-key middleware and HMAC verification
  * when mounted from app.ts.
@@ -26,9 +27,30 @@ import type {
 
 const VALID_SOURCES: TransactionSource[] = ["horizon", "soroban"];
 const VALID_STATUSES: ConflictStatus[] = ["unresolved", "resolved"];
+/** Stellar transaction hashes are 32-byte SHA-256 digests, hex-encoded. */
+const TX_HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 function badRequest(res: Parameters<typeof error>[0], message: string): void {
   error(res, { message: `Bad Request: ${message}`, status: 400, code: ErrorCode.VALIDATION_ERROR });
+}
+
+/**
+ * Wrap a handler so a service failure becomes a generic 500. The internal
+ * error message is logged by `error()` but never sent to the client.
+ */
+function safe(handler: RequestHandler): RequestHandler {
+  return (req, res, next) => {
+    try {
+      handler(req, res, next);
+    } catch (err) {
+      error(res, {
+        message: "Internal Server Error",
+        status: 500,
+        code: ErrorCode.INTERNAL_ERROR,
+        details: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
 }
 
 export function createTxTruthAdminRouter(service: TxTruthService): Router {
@@ -40,8 +62,15 @@ export function createTxTruthAdminRouter(service: TxTruthService): Router {
       badRequest(res, "status must be 'unresolved' or 'resolved'");
       return;
     }
-    const limitRaw = Number(req.query.limit ?? 200);
-    const limit = Number.isFinite(limitRaw) ? limitRaw : 200;
+    let limit = 200;
+    if (req.query.limit !== undefined) {
+      const limitRaw = Number(req.query.limit);
+      if (!Number.isInteger(limitRaw) || limitRaw < 1) {
+        badRequest(res, "limit must be a positive integer");
+        return;
+      }
+      limit = limitRaw;
+    }
     res.status(200).json({
       success: true,
       data: {
@@ -120,11 +149,30 @@ export function createTxTruthAdminRouter(service: TxTruthService): Router {
     res.status(200).json({ success: true, data: service.getStats() });
   };
 
-  router.get("/conflicts", listConflicts);
-  router.get("/conflicts/:id", getConflict);
-  router.post("/conflicts/:id/resolve", resolveConflict);
-  router.post("/ingest", ingest);
-  router.get("/stats", stats);
+  const getTransaction: RequestHandler = (req, res) => {
+    const hash = String(req.params.hash);
+    if (!TX_HASH_PATTERN.test(hash)) {
+      badRequest(res, "hash must be a 64-character hex transaction hash");
+      return;
+    }
+    const canonical = service.getCanonicalTransaction(hash);
+    if (!canonical) {
+      error(res, {
+        message: "Not Found: unknown transaction hash",
+        status: 404,
+        code: ErrorCode.NOT_FOUND,
+      });
+      return;
+    }
+    res.status(200).json({ success: true, data: canonical });
+  };
+
+  router.get("/conflicts", safe(listConflicts));
+  router.get("/conflicts/:id", safe(getConflict));
+  router.post("/conflicts/:id/resolve", safe(resolveConflict));
+  router.post("/ingest", safe(ingest));
+  router.get("/stats", safe(stats));
+  router.get("/transactions/:hash", safe(getTransaction));
 
   return router;
 }

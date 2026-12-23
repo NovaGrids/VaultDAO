@@ -3,6 +3,9 @@ import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 import { useWallet } from '../hooks/useWallet';
 
+/** Critical notifications must be this old before the overlay surfaces them. */
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
+
 interface CriticalNotificationOverlayProps {
   // Optional callback when acknowledgment completes
   onAcknowledged?: () => void;
@@ -25,13 +28,12 @@ export const CriticalNotificationOverlay: React.FC<CriticalNotificationOverlayPr
   });
 
   // Find unread critical notifications that are older than 5 minutes and not acknowledged
-  const fiveMinutesInMs = 5 * 60 * 1000;
   const criticalUnread = notifications.filter(
     (n) =>
       n.priority === 'critical' &&
       n.status === 'unread' &&
       !n.acknowledged &&
-      Date.now() - n.timestamp > fiveMinutesInMs
+      Date.now() - n.timestamp > FIVE_MINUTES_MS
   );
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export const CriticalNotificationOverlay: React.FC<CriticalNotificationOverlayPr
 
     const checkVisibility = () => {
       const timeSinceDismiss = Date.now() - dismissedTime;
-      const isDismissed = timeSinceDismiss < fiveMinutesInMs;
+      const isDismissed = timeSinceDismiss < FIVE_MINUTES_MS;
       setVisible(!isDismissed);
     };
 

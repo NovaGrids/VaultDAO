@@ -75,6 +75,58 @@ describe('useCollaboration', () => {
     expect(saved.recipient).toBe('G123');
   });
 
+  it('getDraftState reads the current draft after draftId changes (no stale closure)', () => {
+    localStorage.setItem('draft-draft-a', JSON.stringify({ recipient: 'G_DRAFT_A' }));
+    localStorage.setItem('draft-draft-b', JSON.stringify({ recipient: 'G_DRAFT_B' }));
+
+    const { result, rerender } = renderHook(
+      ({ draftId }) =>
+        useCollaboration({
+          draftId,
+          userId: 'user1',
+          userName: 'User 1',
+          enabled: false,
+        }),
+      { initialProps: { draftId: 'draft-a' } }
+    );
+
+    expect(result.current.getDraftState()).toEqual({ recipient: 'G_DRAFT_A' });
+
+    rerender({ draftId: 'draft-b' });
+
+    expect(result.current.getDraftState()).toEqual({ recipient: 'G_DRAFT_B' });
+  });
+
+  it('loads the saved draft with the latest onSync when draftId changes', () => {
+    localStorage.setItem('draft-draft-a', JSON.stringify({ memo: 'A' }));
+    localStorage.setItem('draft-draft-b', JSON.stringify({ memo: 'B' }));
+    const firstOnSync = vi.fn();
+    const latestOnSync = vi.fn();
+
+    const { rerender } = renderHook(
+      ({ draftId, onSync }) =>
+        useCollaboration({
+          draftId,
+          userId: 'user1',
+          userName: 'User 1',
+          enabled: false,
+          onSync,
+        }),
+      { initialProps: { draftId: 'draft-a', onSync: firstOnSync } }
+    );
+
+    expect(firstOnSync).toHaveBeenCalledWith({ memo: 'A' });
+
+    // A new onSync alone must not reload the draft...
+    rerender({ draftId: 'draft-a', onSync: latestOnSync });
+    expect(latestOnSync).not.toHaveBeenCalled();
+
+    // ...but a draft switch must deliver it to the current callback.
+    rerender({ draftId: 'draft-b', onSync: latestOnSync });
+    expect(latestOnSync).toHaveBeenCalledWith({ memo: 'B' });
+    expect(firstOnSync).toHaveBeenCalledTimes(1);
+  });
+
   it('should detect typing indicator and state syncs', () => {
     const { result } = renderHook(() =>
       useCollaboration({

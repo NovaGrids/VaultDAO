@@ -8,12 +8,12 @@ import { WIDGET_PERMISSION_KEYS } from '../utils/widgetPermissions';
 /**
  * Create a debounced function
  */
-export function debounce<T extends (...args: any[]) => any>(
-  func: T,
+export function debounce<A extends unknown[]>(
+  func: (...args: A) => unknown,
   wait: number
-): (...args: Parameters<T>) => void {
+): (...args: A) => void {
   let timeout: NodeJS.Timeout;
-  return (...args: Parameters<T>) => {
+  return (...args: A) => {
     clearTimeout(timeout);
     timeout = setTimeout(() => func(...args), wait);
   };
@@ -22,12 +22,12 @@ export function debounce<T extends (...args: any[]) => any>(
 /**
  * Create a throttled function
  */
-export function throttle<T extends (...args: any[]) => any>(
-  func: T,
+export function throttle<A extends unknown[]>(
+  func: (...args: A) => unknown,
   limit: number
-): (...args: Parameters<T>) => void {
+): (...args: A) => void {
   let inThrottle: boolean;
-  return (...args: Parameters<T>) => {
+  return (...args: A) => {
     if (!inThrottle) {
       func(...args);
       inThrottle = true;
@@ -109,7 +109,7 @@ export function deepClone<T>(obj: T): T {
 /**
  * Check if object is empty
  */
-export function isEmpty(obj: any): boolean {
+export function isEmpty(obj: unknown): boolean {
   if (obj == null) return true;
   if (Array.isArray(obj)) return obj.length === 0;
   if (typeof obj === 'object') return Object.keys(obj).length === 0;
@@ -176,7 +176,7 @@ export class EventEmitter {
     }
   }
 
-  emit(event: string, ...args: any[]): void {
+  emit(event: string, ...args: unknown[]): void {
     const handlers = this.events.get(event);
     if (handlers) {
       handlers.forEach(handler => handler(...args));
@@ -184,7 +184,7 @@ export class EventEmitter {
   }
 
   once(event: string, handler: Function): void {
-    const onceHandler = (...args: any[]) => {
+    const onceHandler = (...args: unknown[]) => {
       handler(...args);
       this.off(event, onceHandler);
     };
@@ -205,7 +205,7 @@ export const storage = {
     }
   },
 
-  set(key: string, value: any): boolean {
+  set(key: string, value: unknown): boolean {
     try {
       localStorage.setItem(key, JSON.stringify(value));
       return true;

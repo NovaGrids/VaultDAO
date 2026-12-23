@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { WifiOff, Wifi, Clock } from 'lucide-react';
 import { isOnline, setupNetworkListeners } from '../utils/pwa';
 import { getQueuedActionCount } from '../utils/offlineQueue';
@@ -14,14 +14,14 @@ export function OfflineIndicator({ queuedCount: externalCount }: OfflineIndicato
   const [queuedCount, setQueuedCount] = useState(externalCount ?? 0);
 
   // Refresh queue count from IndexedDB
-  const refreshCount = async () => {
+  const refreshCount = useCallback(async () => {
     try {
       const c = await getQueuedActionCount();
       setQueuedCount(c);
     } catch {
       // IndexedDB unavailable
     }
-  };
+  }, []);
 
   useEffect(() => {
     // Use external count if provided
@@ -58,7 +58,7 @@ export function OfflineIndicator({ queuedCount: externalCount }: OfflineIndicato
       cleanup();
       clearInterval(interval);
     };
-  }, []);
+  }, [refreshCount]);
 
   if (online && !showReconnected) {
     return null;

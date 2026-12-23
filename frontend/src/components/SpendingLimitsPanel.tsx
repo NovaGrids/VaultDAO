@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { 
   Shield, 
   ArrowRight, 
@@ -33,7 +33,7 @@ const SpendingLimitsPanel: React.FC<SpendingLimitsPanelProps> = ({ isAdmin }) =>
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const fetchConfig = async () => {
+  const fetchConfig = useCallback(async () => {
     try {
       setLoading(true);
       const config = await getVaultConfig();
@@ -46,11 +46,11 @@ const SpendingLimitsPanel: React.FC<SpendingLimitsPanelProps> = ({ isAdmin }) =>
     } finally {
       setLoading(false);
     }
-  };
+  }, [getVaultConfig]);
 
   useEffect(() => {
     fetchConfig();
-  }, []);
+  }, [fetchConfig]);
 
   const validation = useMemo(() => {
     const p = parseFloat(proposalLimit) || 0;

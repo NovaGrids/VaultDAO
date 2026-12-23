@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, BarChart3, RefreshCw, Trash2, Download, ChevronDown, ChevronUp, ExternalLink, Copy } from 'lucide-react';
 import {
@@ -51,15 +51,15 @@ export default function ErrorDashboard() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const refresh = () => {
+  const refresh = useCallback(() => {
     setEvents(getRecentErrors(50).map(redactEvent));
     setCounts(getErrorCountsByCode());
     setTotal(getTotalErrorCount());
-  };
+  }, []);
 
   useEffect(() => {
     refresh();
-  }, []);
+  }, [refresh]);
 
   // Group errors by message and compute occurrence counts
   const groupedErrors = useMemo<GroupedError[]>(() => {

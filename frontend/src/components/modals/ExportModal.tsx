@@ -101,6 +101,15 @@ function getHeadersAndRows(
   return { headers, rows };
 }
 
+function toBase64(text: string): string {
+  const utf8 = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of utf8) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
 const ExportModal: React.FC<ExportModalProps> = ({
   isOpen,
   onClose,
@@ -114,15 +123,6 @@ const ExportModal: React.FC<ExportModalProps> = ({
   const [format, setFormat] = useState<ExportFormat>('csv');
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [isLoading, setIsLoading] = useState(false);
-
-  const toBase64 = (text: string): string => {
-    const utf8 = new TextEncoder().encode(text);
-    let binary = '';
-    for (const byte of utf8) {
-      binary += String.fromCharCode(byte);
-    }
-    return btoa(binary);
-  };
 
   useEffect(() => {
     if (isOpen) setDataType(initialDataType);

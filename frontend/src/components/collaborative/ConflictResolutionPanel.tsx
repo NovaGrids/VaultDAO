@@ -1,25 +1,33 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { AlertTriangle, GitMerge, Check, Eye, EyeOff } from 'lucide-react';
 
-export interface ConflictResolutionPanelProps {
-  localData: any;
-  remoteData: any;
-  baseData?: any;
-  onResolve: (data: any) => void;
-  onMerge?: (data: any) => void;
+/** A flat draft object whose fields are compared and merged by key. */
+export type DraftRecord = Record<string, unknown>;
+
+export interface ConflictResolutionPanelProps<T extends object = DraftRecord> {
+  localData: T;
+  remoteData: T;
+  baseData?: T;
+  onResolve: (data: T) => void;
+  onMerge?: (data: T) => void;
+}
+
+/** View any draft object (or a missing one) as a key/value record. */
+function asRecord(value: object | null | undefined): DraftRecord {
+  return (value ?? {}) as DraftRecord;
 }
 
 /**
  * Three-way or two-way merge helper for draft fields.
  */
 export function resolveMerge(
-  local: Record<string, any> = {},
-  remote: Record<string, any> = {},
-  base?: Record<string, any>
-): Record<string, any> {
-  const localObj = local || {};
-  const remoteObj = remote || {};
-  const baseObj = base || {};
+  local: object | null = {},
+  remote: object | null = {},
+  base?: object | null
+): DraftRecord {
+  const localObj = asRecord(local);
+  const remoteObj = asRecord(remote);
+  const baseObj = asRecord(base);
 
   const allKeys = Array.from(
     new Set([
@@ -29,7 +37,7 @@ export function resolveMerge(
     ])
   );
 
-  const merged: Record<string, any> = {};
+  const merged: DraftRecord = {};
 
   for (const key of allKeys) {
     const localVal = localObj[key];
@@ -78,25 +86,26 @@ export function resolveMerge(
   return merged;
 }
 
-const ConflictResolutionPanel: React.FC<ConflictResolutionPanelProps> = ({
+function ConflictResolutionPanel<T extends object = DraftRecord>({
   localData,
   remoteData,
   baseData,
   onResolve,
   onMerge,
-}) => {
+}: ConflictResolutionPanelProps<T>) {
   const [showPreview, setShowPreview] = useState(false);
 
   // Identify fields where local and remote differ
   const conflictingFields = useMemo(() => {
-    const localObj = localData || {};
-    const remoteObj = remoteData || {};
+    const localObj = asRecord(localData);
+    const remoteObj = asRecord(remoteData);
     const keys = Array.from(new Set([...Object.keys(localObj), ...Object.keys(remoteObj)]));
     return keys.filter((key) => localObj[key] !== remoteObj[key]);
   }, [localData, remoteData]);
 
   const mergedData = useMemo(() => {
-    return resolveMerge(localData, remoteData, baseData);
+    // The merge only ever combines keys of T, so the result has T's shape.
+    return resolveMerge(localData, remoteData, baseData) as unknown as T;
   }, [localData, remoteData, baseData]);
 
   const handleAcceptMine = () => {
@@ -222,6 +231,6 @@ const ConflictResolutionPanel: React.FC<ConflictResolutionPanelProps> = ({
       </div>
     </div>
   );
-};
+}
 
 export default ConflictResolutionPanel;

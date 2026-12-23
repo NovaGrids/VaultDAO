@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useEffectEvent } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import type { ProposalDraft, CollaboratorPresence } from '../types/collaboration';
@@ -39,16 +39,21 @@ export function useCollaboration({
   const providerRef = useRef<WebsocketProvider | null>(null);
   const sharedRef = useRef<SharedDraft | null>(null);
 
-  // Load from localStorage initially
-  useEffect(() => {
+  // Load from localStorage initially. Wrapped in an effect event so the
+  // latest onSync is used without re-running the load when it changes.
+  const loadSavedDraft = useEffectEvent((id: string) => {
     try {
-      const saved = localStorage.getItem(`draft-${draftId}`);
+      const saved = localStorage.getItem(`draft-${id}`);
       if (saved && onSync) {
         onSync(JSON.parse(saved));
       }
     } catch (e) {
       // ignore error
     }
+  });
+
+  useEffect(() => {
+    loadSavedDraft(draftId);
   }, [draftId]); // Only run once on draftId change
 
   // Initialize Yjs document and WebSocket provider
@@ -222,7 +227,7 @@ export function useCollaboration({
       amount: sharedRef.current.amount.toString(),
       memo: sharedRef.current.memo.toString(),
     };
-  }, []);
+  }, [draftId]);
 
   // Undo/Redo support
   const undo = useCallback(() => {

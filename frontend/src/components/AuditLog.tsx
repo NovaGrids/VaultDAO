@@ -166,7 +166,7 @@ const AuditLog: React.FC = () => {
     setVerificationResult(null);
     setVerificationError(null);
     brokenEntryRef.current = null;
-  }, [actionFilter]);
+  }, [actionFilter, fetchPage]);
 
   const filteredEntries = useMemo(() => {
     let result = entries;
